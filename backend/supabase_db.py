@@ -1025,6 +1025,8 @@ def create_calibration_dataset(
             "split": row["split"],
             "prompt": row["prompt"],
             "response": row["response"],
+            "evidence_context": row["evidence_context"],
+            "dimension_names": row["dimension_names"],
             "judge_decision": next(
                 str(t["automated_evaluation"]["decision"]).casefold()
                 for t in traces if str(t["trace_id"]) == row["trace_id"]
@@ -1045,7 +1047,7 @@ def create_calibration_dataset(
 def list_calibration_items(dataset_id: str, split: str | None = None) -> list[dict[str, Any]]:
     query = (
         get_client().table("judge_calibration_items")
-        .select("item_id,case_id,group_id,category,split,prompt,response,created_at")
+        .select("item_id,case_id,group_id,category,split,prompt,response,evidence_context,dimension_names,created_at")
         .eq("dataset_id", dataset_id)
         .order("category")
         .order("group_id")
@@ -1066,6 +1068,8 @@ def list_calibration_items(dataset_id: str, split: str | None = None) -> list[di
             .eq("item_id", row["item_id"])
             .limit(1).execute().data
         )
+        row["dimension_names"] = sorted((row.get("judge_dimensions") or {}).keys())
+        row.pop("judge_dimensions", None)
         row["review_count"] = len(reviews)
         row["adjudicated"] = bool(adjudication)
     return rows
