@@ -105,3 +105,39 @@ def test_post_rejects_empty_provider_response(monkeypatch):
     with pytest.raises(ProviderError) as error:
         _post("https://example.test", "secret", "model", "prompt")
     assert error.value.error_type == "invalid_provider_response"
+
+
+def test_post_parses_groq_retry_window_from_error_body(monkeypatch):
+    responses = [
+        Mock(
+            status_code=429,
+            text='{"error":{"message":"Please try again in 3.66s."}}',
+            headers={},
+        ),
+        Mock(
+            status_code=429,
+            text='{"error":{"message":"Please try again in 5.04s."}}',
+            headers={},
+        ),
+        Mock(status_code=200),
+    ]
+    responses[2].json.return_value = {
+        "choices": [{"message": {"content": "recovered"}}],
+        "usage": {},
+    }
+    waits = []
+    monkeypatch.setattr("backend.providers.requests.post", lambda *a, **k: responses.pop(0))
+    monkeypatch.setattr("backend.providers.time.sleep", waits.append)
+
+    result = _post(
+        "https://example.test",
+        "secret",
+        "model",
+        "prompt",
+        max_retries=0,
+        rate_limit_retries=2,
+    )
+
+    assert result["response"] == "recovered"
+    assert result["attempts"] == 3
+    assert waits == [3.66, 5.04]
