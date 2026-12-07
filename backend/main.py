@@ -146,26 +146,84 @@ def benchmark():
     return {"count": len(cases), "cases": cases}
 
 
-@app.post("/benchmark/run", dependencies=protected())
-def run(req: RunRequest):
-    if req.include_judge and req.limit > 10:
-        raise HTTPException(
-            status_code=422,
-            detail="LLM judge mode is limited to 10 cases per run to control provider cost and latency.",
-        )
+def _run_benchmark_job(job_id: str, req: RunRequest) -> None:
+    """Run a general benchmark after returning the HTTP response to the client."""
+    started = datetime.now(timezone.utc).isoformat()
     try:
-        return run_benchmark(
+        db.update_evaluation_job(
+            job_id,
+            status="running",
+            started_at=started,
+        )
+        result = run_benchmark(
             req.providers,
             req.limit,
             req.categories,
             include_judge=req.include_judge,
         )
+        # Keep the job row compact. Full prompt/response data is already stored
+        # in llm_benchmark_runs and is fetched through GET /runs/{run_id}.
+        summary = {
+            "run_id": result["run_id"],
+            "created_at": result["created_at"],
+            "cases": result["cases"],
+            "models": result["models"],
+            "successful_responses": result["successful_responses"],
+            "failed_responses": result["failed_responses"],
+            "judge_enabled": result["judge_enabled"],
+            "judged_responses": result["judged_responses"],
+        }
+        db.update_evaluation_job(
+            job_id,
+            status="completed",
+            result_json=summary,
+            completed_at=datetime.now(timezone.utc).isoformat(),
+        )
+        logger.info("Benchmark job %s completed: run_id=%s", job_id, result["run_id"])
     except Exception as exc:
-        logger.exception("Benchmark execution failed")
+        logger.exception("Benchmark job %s failed", job_id)
+        try:
+            db.update_evaluation_job(
+                job_id,
+                status="failed",
+                error_message=f"{type(exc).__name__}: {exc}"[:2000],
+                completed_at=datetime.now(timezone.utc).isoformat(),
+            )
+        except Exception:
+            logger.exception("Could not persist failure state for benchmark job %s", job_id)
+
+
+@app.post(
+    "/benchmark/run",
+    status_code=202,
+    dependencies=protected(),
+)
+def run(req: RunRequest, background_tasks: BackgroundTasks):
+    if req.include_judge and req.limit > 10:
         raise HTTPException(
-            status_code=502,
-            detail="Benchmark execution failed. Check provider configuration and API logs.",
+            status_code=422,
+            detail="LLM judge mode is limited to 10 cases per run to control provider cost and latency.",
+        )
+    job_id = str(uuid4())
+    try:
+        db.create_evaluation_job(
+            job_id,
+            "benchmark_run",
+            req.model_dump(),
+        )
+    except Exception as exc:
+        logger.exception("Could not create benchmark job")
+        raise HTTPException(
+            status_code=503,
+            detail="Could not create evaluation job. Check Supabase connectivity and schema.",
         ) from exc
+
+    background_tasks.add_task(_run_benchmark_job, job_id, req)
+    return {
+        "job_id": job_id,
+        "status": "queued",
+        "message": "Benchmark job created. Poll /evaluation-jobs/{job_id} for status.",
+    }
 
 
 @app.get("/runs", dependencies=[Depends(require_api_key)])
