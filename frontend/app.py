@@ -1682,6 +1682,12 @@ elif page == "Judge calibration":
         key="calibration_dataset_id_input",
     )
     if dataset_id.strip():
+        dataset_info = api_get(f"/ops/calibration/datasets/{dataset_id.strip()}") or {}
+        dataset_frozen = dataset_info.get("status") == "frozen"
+        if dataset_info:
+            st.caption(
+                f'Dataset v{dataset_info.get("version")} · status: {dataset_info.get("status")}'
+            )
         try:
             items = api_get(f"/ops/calibration/datasets/{dataset_id.strip()}/items") or []
         except requests.RequestException:
@@ -1831,7 +1837,7 @@ elif page == "Judge calibration":
                     "Freezing locks the review set. Exported labels are then used to calibrate on validation "
                     "and report once on the untouched holdout."
                 )
-                if st.button("Freeze calibration dataset"):
+                if not dataset_frozen and st.button("Freeze calibration dataset"):
                     try:
                         api_post(
                             f"/ops/calibration/datasets/{dataset_id.strip()}/freeze",
@@ -1842,7 +1848,7 @@ elif page == "Judge calibration":
                         st.rerun()
                     except requests.RequestException as exc:
                         st.error(f"Could not freeze dataset: {exc}")
-                try:
+                if dataset_frozen:
                     exported = api_get(
                         f"/ops/calibration/datasets/{dataset_id.strip()}/export"
                     )
@@ -1857,8 +1863,8 @@ elif page == "Judge calibration":
                             "judge_calibration.jsonl",
                             "application/jsonl",
                         )
-                except requests.RequestException:
-                    st.caption("Export becomes available after the dataset is frozen.")
+                else:
+                    st.caption("Freeze the fully adjudicated dataset to unlock calibration export.")
         else:
             st.info("No calibration items found for this dataset ID.")
 
