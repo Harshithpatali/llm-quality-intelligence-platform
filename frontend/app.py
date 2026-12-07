@@ -1659,6 +1659,7 @@ elif page == "Judge calibration":
                     timeout=120,
                 )
                 st.session_state["active_calibration_dataset_id"] = created["dataset_id"]
+                st.session_state["calibration_dataset_id_input"] = created["dataset_id"]
                 st.success(
                     f'Created dataset v{created["version"]}: '
                     f'{created["item_count"]} review items.'
@@ -1728,7 +1729,7 @@ elif page == "Judge calibration":
                 with st.form("calibration_review_form"):
                     reviewer_id = st.text_input("Your reviewer ID")
                     decision = st.selectbox("Human decision", ["pass", "review", "fail"])
-                    evidence = st.text_area("Evidence and rationale", min_chars=8, max_chars=4000)
+                    evidence = st.text_area("Evidence and rationale", max_chars=4000)
                     confidence = st.slider("Confidence", 1, 5, 4)
                     dimension_labels = {}
                     for dimension in selected_item.get("dimension_names", []):
@@ -1780,7 +1781,7 @@ elif page == "Judge calibration":
                 with st.form("calibration_adjudication_form"):
                     adjudicator_id = st.text_input("Adjudicator ID")
                     final_decision = st.selectbox("Adjudicated decision", ["pass", "review", "fail"])
-                    adjudication_evidence = st.text_area("Adjudication rationale", min_chars=8, max_chars=4000)
+                    adjudication_evidence = st.text_area("Adjudication rationale", max_chars=4000)
                     adjudicated_dimensions = {}
                     for dimension in adjudication_item.get("dimension_names", []):
                         adjudicated_dimensions[dimension] = st.selectbox(
