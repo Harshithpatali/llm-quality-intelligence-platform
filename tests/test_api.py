@@ -65,7 +65,7 @@ def test_calibration_review_request_requires_distinct_reviewer_identifier():
     response = client.post(
         "/ops/calibration/items/item-1/reviews",
         json={
-            "reviewer_id": "a",
+            "reviewer_id": "reviewer-1",
             "decision": "pass",
             "evidence": "The answer follows the supplied evidence.",
             "confidence": 4,
