@@ -45,9 +45,9 @@ requirements.txt         Python dependencies
 
 ## Dataset and scoring caveat
 
-`data/benchmark.jsonl` contains 60 synthetic benchmark cases. It is a starter portfolio dataset, not real customer data or an externally validated gold standard.
+`data/benchmark.jsonl` contains 60 project-authored synthetic benchmark cases across 12 categories (five each), with risk level, difficulty, prompt-family grouping, and explicit provenance metadata. `data/benchmark_manifest.json` documents the dataset composition and limitations. The dataset has no train/validation/holdout partition; judge calibration and final reliability claims require a separately collected, independently human-labelled dataset.
 
-The deterministic evaluator reports token-level precision, recall, F1, coverage, missing/extra terms, and response-length diagnostics. Its composite remains explicitly labelled a lexical heuristic: it is not semantic correctness, factuality, relevance, or safety. The optional independent rubric judge evaluates instruction-following, factual correctness, groundedness, relevance, completeness, safety/privacy, and clarity; judge mode is capped at 10 cases per run. Judge outputs remain model-generated signals, not ground truth. Use blind, independent human review and the calibration utility before making reliability claims.
+The deterministic evaluator reports token-level precision, recall, F1, coverage, missing/extra terms, and response-length diagnostics. Its composite remains explicitly labelled a lexical heuristic: it is not semantic correctness, factuality, relevance, or safety. Case selection is deterministic and category-round-robin to avoid evaluating only the first category block when a smaller run is requested. The optional independent rubric judge evaluates instruction-following, factual correctness, groundedness, relevance, completeness, safety/privacy, and clarity; judge mode is capped at 10 cases per run. Judge outputs remain model-generated signals, not ground truth. Use blind, independent human review and the calibration utility before making reliability claims.
 
 ## Local development
 
@@ -133,7 +133,7 @@ Public health and benchmark-read endpoints are unauthenticated. Application data
 - The lexical evaluator is only a diagnostic. The judge has not been empirically validated until a sufficiently sized, independently human-labelled dataset is collected. The benchmark remains small and synthetic.
 - Render free services may sleep when idle.
 
-Before treating this as a production service, implement rate limiting and provider budgets, background jobs, robust retry handling, identity/authorization, observability, retention controls, and evaluation calibration against human judgments.
+Before treating this as a production service, replace the in-process limiter with distributed rate limiting and explicit provider-spend quotas, move work to a durable queue, add tenant identity/authorization, observability and retention controls, and complete judge calibration against independent human labels.
 
 
 ## Seller Response Annotation Operations
