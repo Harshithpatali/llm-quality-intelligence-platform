@@ -84,3 +84,40 @@ def test_calibration_dataset_request_validates_trace_count():
         },
     )
     assert response.status_code == 422
+
+
+def test_benchmark_run_creates_background_job(monkeypatch):
+    import backend.main as main_module
+    from fastapi.testclient import TestClient
+
+    created = {}
+    scheduled = []
+
+    def fake_create_job(job_id, job_type, request_json):
+        created.update({
+            "job_id": job_id,
+            "job_type": job_type,
+            "request_json": request_json,
+        })
+        return created
+
+    monkeypatch.setattr(main_module.db, "create_evaluation_job", fake_create_job)
+
+    original_add_task = main_module.BackgroundTasks.add_task
+
+    def capture_task(self, func, *args, **kwargs):
+        scheduled.append((func, args, kwargs))
+
+    monkeypatch.setattr(main_module.BackgroundTasks, "add_task", capture_task)
+    response = TestClient(main_module.app).post(
+        "/benchmark/run",
+        json={"providers": ["groq"], "limit": 2, "include_judge": False},
+    )
+
+    assert response.status_code == 202
+    payload = response.json()
+    assert payload["status"] == "queued"
+    assert payload["job_id"] == created["job_id"]
+    assert created["job_type"] == "benchmark_run"
+    assert len(scheduled) == 1
+    assert scheduled[0][0] is main_module._run_benchmark_job
