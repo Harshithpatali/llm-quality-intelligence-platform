@@ -36,6 +36,11 @@ from .supabase_db import (
     list_review_queue,
     claim_review,
     get_review_queue_item,
+    create_calibration_dataset,
+    list_calibration_items,
+    submit_calibration_review,
+    adjudicate_calibration_item,
+    export_calibration_dataset,
 )
 
 __all__ = [
@@ -76,4 +81,9 @@ __all__ = [
     "list_review_queue",
     "claim_review",
     "get_review_queue_item",
+    "create_calibration_dataset",
+    "list_calibration_items",
+    "submit_calibration_review",
+    "adjudicate_calibration_item",
+    "export_calibration_dataset",
 ]
