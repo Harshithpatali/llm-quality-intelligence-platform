@@ -119,19 +119,42 @@ def _dimension_report(rows: list[dict]) -> dict:
         for name, values in (row.get("dimensions") or {}).items():
             if not isinstance(values, dict):
                 continue
-            item = counts.setdefault(name, {"n": 0, "human_disagreements": 0,
-                                            "judge_vs_adjudicated_disagreements": 0})
+            item = counts.setdefault(
+                name,
+                {
+                    "human_n": 0,
+                    "judge_n": 0,
+                    "human_disagreements": 0,
+                    "judge_vs_adjudicated_disagreements": 0,
+                },
+            )
             a, b = values.get("reviewer_a"), values.get("reviewer_b")
             if a is not None and b is not None:
-                item["n"] += 1
-                item["human_disagreements"] += _label(a, f"{name}.reviewer_a") != _label(b, f"{name}.reviewer_b")
+                item["human_n"] += 1
+                item["human_disagreements"] += (
+                    _label(a, f"{name}.reviewer_a")
+                    != _label(b, f"{name}.reviewer_b")
+                )
             judge, ref = values.get("judge"), values.get("adjudicated")
             if judge is not None and ref is not None:
-                item["judge_vs_adjudicated_disagreements"] += _label(judge, f"{name}.judge") != _label(ref, f"{name}.adjudicated")
+                item["judge_n"] += 1
+                item["judge_vs_adjudicated_disagreements"] += (
+                    _label(judge, f"{name}.judge")
+                    != _label(ref, f"{name}.adjudicated")
+                )
+
     for item in counts.values():
-        item["human_disagreement_rate"] = round(item["human_disagreements"] / item["n"], 4) if item["n"] else None
-        item["judge_vs_adjudicated_disagreement_rate"] = round(
-            item["judge_vs_adjudicated_disagreements"] / item["n"], 4) if item["n"] else None
+        item["human_disagreement_rate"] = (
+            round(item["human_disagreements"] / item["human_n"], 4)
+            if item["human_n"] else None
+        )
+        item["judge_vs_adjudicated_disagreement_rate"] = (
+            round(
+                item["judge_vs_adjudicated_disagreements"] / item["judge_n"],
+                4,
+            )
+            if item["judge_n"] else None
+        )
     return dict(sorted(counts.items(), key=lambda kv: (
         -(kv[1]["human_disagreement_rate"] or 0), kv[0]
     )))
