@@ -74,6 +74,11 @@ def build_calibration_items(
             "split": None,
             "prompt": str(trace.get("user_query") or trace.get("prompt") or ""),
             "response": str(trace.get("response") or ""),
+            "evidence_context": {
+                "product_metadata": trace.get("product_metadata") or {},
+                "policy_context": trace.get("policy_context") or {},
+            },
+            "dimension_names": sorted(judge_dimensions),
             "judge_decision": judge_decision,
             "judge_score": judge_score,
             "judge_dimensions": judge_dimensions,
