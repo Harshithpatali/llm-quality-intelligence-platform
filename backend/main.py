@@ -778,6 +778,20 @@ def calibration_adjudication(item_id: str, req: CalibrationAdjudicationRequest):
         raise HTTPException(status_code=503, detail="Could not adjudicate calibration item") from exc
 
 
+
+@app.post("/ops/calibration/datasets/{dataset_id}/freeze", dependencies=protected())
+def freeze_judge_calibration_dataset(dataset_id: str):
+    try:
+        return db.freeze_calibration_dataset(dataset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Could not freeze calibration dataset")
+        raise HTTPException(status_code=503, detail="Could not freeze calibration dataset") from exc
+
+
 @app.get("/ops/calibration/datasets/{dataset_id}/export", dependencies=[Depends(require_api_key)])
 def calibration_export(dataset_id: str):
     try:
