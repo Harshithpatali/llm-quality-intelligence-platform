@@ -534,6 +534,17 @@ def run_catalog_evaluation(
                 "error_type": exc.error_type,
                 "error": str(exc),
             }
+        except Exception as exc:
+            return index, {
+                "status": "error",
+                "response": "",
+                "latency_ms": None,
+                "prompt_tokens": None,
+                "completion_tokens": None,
+                "estimated_cost_usd": None,
+                "error_type": "unexpected_provider_error",
+                "error": f"{type(exc).__name__}: {exc}"[:1000],
+            }
 
     with ThreadPoolExecutor(max_workers=min(3, len(models))) as executor:
         futures = [
