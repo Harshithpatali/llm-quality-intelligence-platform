@@ -32,7 +32,7 @@ jobs:
         run: python -m pip check
 
       - name: Compile application
-        run: python -m compileall -q backend frontend
+        run: python -m compileall -q backend frontend scripts
 
       - name: Run unit and API tests
         env:
