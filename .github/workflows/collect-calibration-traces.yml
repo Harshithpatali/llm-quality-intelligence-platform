@@ -40,16 +40,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
-      SUPABASE_SECRET_KEY: \${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      GROQ_API_KEY: \${{ secrets.GROQ_API_KEY }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GROQ_MODEL: openai/gpt-oss-120b
       GROQ_MODELS: openai/gpt-oss-120b,openai/gpt-oss-20b
       JUDGE_PROVIDER: groq
       JUDGE_MODEL: qwen/qwen3.8-27b
-      CASE_COUNT: \${{ inputs.case_count || '36' }}
-      MINIMUM_JUDGED: \${{ inputs.minimum_judged || '30' }}
-      MAX_ESTIMATED_COST_USD: \${{ inputs.max_estimated_cost_usd || '1.00' }}
+      CASE_COUNT: ${{ inputs.case_count || '36' }}
+      MINIMUM_JUDGED: ${{ inputs.minimum_judged || '30' }}
+      MAX_ESTIMATED_COST_USD: ${{ inputs.max_estimated_cost_usd || '1.00' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -86,7 +86,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: calibration-trace-collection-\${{ github.run_number }}
+          name: calibration-trace-collection-${{ github.run_number }}
           path: |
             reports/calibration_collection_*.json
             reports/calibration_collection_*.jsonl
