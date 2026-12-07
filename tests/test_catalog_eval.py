@@ -90,3 +90,74 @@ def test_rubric_decision_rules_are_data_driven():
     result = normalize_rubric_result(raw, rubric)
     assert result["overall_score"] == 60.0
     assert result["decision"] == "review"
+
+
+
+def test_scores_below_review_threshold_fail_and_middle_band_requires_review():
+    dimensions = {
+        name: {"score": 5, "rationale": "Supported by supplied evidence."}
+        for name in DEFAULT_CATALOG_RUBRIC["dimensions"]
+    }
+    raw = {
+        "critical_failure": False,
+        "dimensions": dimensions,
+        "evidence": [],
+        "unsupported_claims": [],
+        "recommended_action": "Correct the response.",
+    }
+
+    for name in dimensions:
+        dimensions[name]["score"] = 2
+    assert normalize_rubric_result(raw, DEFAULT_CATALOG_RUBRIC)["decision"] == "fail"
+
+    for name in dimensions:
+        dimensions[name]["score"] = 3
+    assert normalize_rubric_result(raw, DEFAULT_CATALOG_RUBRIC)["decision"] == "review"
+
+
+def test_missing_judge_dimension_is_rejected_instead_of_silently_scored_zero():
+    raw = {
+        "critical_failure": False,
+        "dimensions": {},
+        "evidence": [],
+        "unsupported_claims": [],
+        "recommended_action": "Review the response.",
+    }
+    import pytest
+    with pytest.raises(ValueError, match="missing dimension"):
+        normalize_rubric_result(raw, DEFAULT_CATALOG_RUBRIC)
+
+
+def test_unsupported_claims_prevent_a_pass_decision():
+    raw = {
+        "critical_failure": False,
+        "dimensions": {
+            name: {"score": 5, "rationale": "No issue found."}
+            for name in DEFAULT_CATALOG_RUBRIC["dimensions"]
+        },
+        "evidence": [],
+        "unsupported_claims": ["Claims a two-year warranty not in the catalog."],
+        "recommended_action": "Verify the warranty claim.",
+    }
+    result = normalize_rubric_result(raw, DEFAULT_CATALOG_RUBRIC)
+    assert result["overall_score"] == 100.0
+    assert result["decision"] == "review"
+
+
+def test_invalid_non_finite_rubric_weights_are_rejected():
+    import pytest
+    rubric = {
+        "dimensions": {"quality": {"weight": float("nan"), "definition": "quality"}},
+        "decision_rules": {},
+    }
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        normalize_rubric_result(
+            {
+                "critical_failure": False,
+                "dimensions": {"quality": {"score": 5, "rationale": "Good."}},
+                "evidence": [],
+                "unsupported_claims": [],
+                "recommended_action": "Pass.",
+            },
+            rubric,
+        )
