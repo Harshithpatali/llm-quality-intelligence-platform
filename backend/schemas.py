@@ -87,3 +87,26 @@ class OperationalAnnotationRequest(BaseModel):
     handling_seconds: int = Field(ge=0, le=86400)
     escalated: bool = False
     is_audit: bool = False
+
+
+class CalibrationDatasetRequest(BaseModel):
+    dataset_name: str = Field(min_length=3, max_length=120)
+    trace_ids: list[str] = Field(min_length=2, max_length=500)
+    validation_fraction: float = Field(default=0.7, ge=0.5, le=0.9)
+    seed: int = 2026
+    created_by: str = Field(min_length=2, max_length=120)
+
+
+class CalibrationReviewRequest(BaseModel):
+    reviewer_id: str = Field(min_length=2, max_length=120)
+    decision: Literal["fail", "review", "pass"]
+    dimension_labels: dict[str, Literal["fail", "review", "pass"]] = Field(default_factory=dict)
+    evidence: str = Field(min_length=8, max_length=4000)
+    confidence: int = Field(ge=1, le=5)
+
+
+class CalibrationAdjudicationRequest(BaseModel):
+    adjudicator_id: str = Field(min_length=2, max_length=120)
+    decision: Literal["fail", "review", "pass"]
+    dimension_labels: dict[str, Literal["fail", "review", "pass"]] = Field(default_factory=dict)
+    evidence: str = Field(min_length=8, max_length=4000)
