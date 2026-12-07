@@ -57,7 +57,7 @@ def test_failed_traces_are_excluded_and_invalid_judge_data_rejected():
 
     broken = copy.deepcopy(rows[:2])
     broken[0]["automated_evaluation"]["overall_score"] = 101
-    with pytest.raises(ValueError, match="in \[0, 100\]"):
+    with pytest.raises(ValueError, match=r"in \[0, 100\]"):
         build_calibration_items(broken)
 
 
