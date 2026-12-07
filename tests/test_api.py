@@ -47,3 +47,14 @@ def test_benchmark_limit_is_bounded_by_dataset_size():
         json={"providers": ["groq"], "limit": 61},
     )
     assert response.status_code == 422
+
+
+
+def test_api_key_comparison_accepts_bearer_header(monkeypatch):
+    import backend.main as main_module
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(main_module, "API_ACCESS_TOKEN", "test-secret")
+    protected_client = TestClient(main_module.app)
+    assert protected_client.get("/runs", headers={"Authorization": "Bearer test-secret"}).status_code != 401
+    assert protected_client.get("/runs", headers={"X-API-Key": "wrong"}).status_code == 401
