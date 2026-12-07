@@ -28,3 +28,80 @@ def test_case_selection_respects_category_filter_and_rejects_no_matches():
     assert [x["case_id"] for x in select_cases(rows, 5, ["B"])] == ["B1"]
     with pytest.raises(ValueError, match="No benchmark cases"):
         select_cases(rows, 5, ["missing"])
+
+
+
+def test_benchmark_run_persists_provenance_and_isolates_provider_failures(monkeypatch):
+    from backend import benchmark
+
+    cases = [
+        {
+            **_case("A1", "A"),
+            "group_id": "family-a",
+            "risk_level": "high",
+            "provenance": "project_authored_synthetic",
+        },
+        {
+            **_case("B1", "B"),
+            "group_id": "family-b",
+            "risk_level": "low",
+            "provenance": "project_authored_synthetic",
+        },
+    ]
+    monkeypatch.setattr(benchmark, "load_dataset", lambda: cases)
+    monkeypatch.setattr(
+        benchmark,
+        "load_dataset_manifest",
+        lambda: {"dataset_id": "unit-test", "version": "1.0.0"},
+    )
+    monkeypatch.setattr(
+        benchmark,
+        "configured_models",
+        lambda providers: [
+            {"provider": "groq", "model": "good-model"},
+            {"provider": "groq", "model": "failing-model"},
+        ],
+    )
+    def fake_provider(provider, model, prompt):
+        if model == "failing-model":
+            from backend.providers import ProviderError
+            raise ProviderError("rate limited", error_type="rate_limited", retryable=True)
+        return {
+            "response": "Reference answer",
+            "latency_ms": 10,
+            "prompt_tokens": 20,
+            "completion_tokens": 5,
+            "estimated_cost_usd": 0.00001,
+        }
+    monkeypatch.setattr(benchmark, "call_provider", fake_provider)
+    saved = {}
+    monkeypatch.setattr(
+        benchmark.db,
+        "save_run",
+        lambda run_id, created, status, config, results: saved.update(
+            {"run_id": run_id, "config": config, "results": results}
+        ),
+    )
+
+    report = benchmark.run_benchmark(["groq"], limit=2)
+    assert report["successful_responses"] == 2
+    assert report["failed_responses"] == 2
+    assert saved["config"]["dataset_id"] == "unit-test"
+    assert saved["config"]["selected_case_ids"] == ["A1", "B1"]
+    assert all(row["provenance"] == "project_authored_synthetic" for row in saved["results"])
+    assert {row["status"] for row in saved["results"]} == {"success", "error"}
+
+
+def test_benchmark_judge_mode_rejects_more_than_ten_cases(monkeypatch):
+    import pytest
+    from backend import benchmark
+
+    cases = [_case(f"T-{i}", "A") for i in range(12)]
+    monkeypatch.setattr(benchmark, "load_dataset", lambda: cases)
+    monkeypatch.setattr(
+        benchmark,
+        "configured_models",
+        lambda providers: [{"provider": "groq", "model": "model"}],
+    )
+    with pytest.raises(ValueError, match="limited to 10 cases"):
+        benchmark.run_benchmark(["groq"], limit=11, include_judge=True)
