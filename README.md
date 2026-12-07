@@ -106,7 +106,7 @@ The frontend calls FastAPI; it does not connect directly to Supabase. When API p
 
 ### Database
 
-The reproducible schema is in `supabase/schema.sql`, with the annotation workflow in `supabase/operations_workflow.sql` and the catalog grounding table in `supabase/amazon_itemlist_metadata.sql`.
+The reproducible schema is in `supabase/schema.sql`, with the annotation workflow in `supabase/operations_workflow.sql`, the catalog grounding table in `supabase/amazon_itemlist_metadata.sql`, and versioned rubric governance in `supabase/rubrics.sql`.
 
 The catalog metadata was loaded into `public.amazon_itemlist_metadata` as 7,908 rows using a composite key of `item_id + domain_name`, preserving duplicate item IDs that occur across marketplaces. The raw 10 MB JSONL upload is intentionally not committed to GitHub; `scripts/load_amazon_itemlist.py` provides a repeatable local ingestion path when the source file is available.
 
