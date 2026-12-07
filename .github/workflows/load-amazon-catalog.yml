@@ -1,0 +1,70 @@
+name: Load Amazon catalog into Supabase
+
+on:
+  workflow_dispatch:
+    inputs:
+      batch_size:
+        description: "Rows per Supabase upsert batch"
+        required: true
+        default: "250"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amazon-catalog-supabase-load
+  cancel-in-progress: false
+
+jobs:
+  load-catalog:
+    name: Validate and upsert catalog
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install loader dependencies
+        run: python -m pip install --disable-pip-version-check supabase python-dotenv
+
+      - name: Validate source file
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("data/final_clean_amazon.jsonl")
+          if not path.is_file():
+              raise SystemExit(f"Dataset not found: {path}")
+
+          count = 0
+          seen = set()
+          required = {"item_id", "domain_name"}
+          with path.open(encoding="utf-8") as handle:
+              for line_number, line in enumerate(handle, 1):
+                  if not line.strip():
+                      continue
+                  row = json.loads(line)
+                  if not required.issubset(row):
+                      raise SystemExit(f"Missing key at line {line_number}")
+                  key = (row["item_id"], row["domain_name"])
+                  if not all(key) or key in seen:
+                      raise SystemExit(f"Missing or duplicate composite key at line {line_number}: {key}")
+                  seen.add(key)
+                  count += 1
+
+          print(f"Validated {count:,} JSONL records; composite keys are unique.")
+          PY
+
+      - name: Upsert catalog records
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          python scripts/load_amazon_itemlist.py data/final_clean_amazon.jsonl --batch-size "${{ inputs.batch_size }}"
