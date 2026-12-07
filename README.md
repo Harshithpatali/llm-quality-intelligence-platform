@@ -124,6 +124,19 @@ RLS is enabled on the catalog table. It has no anonymous read policy, so the Str
 
 Public health and benchmark-read endpoints are unauthenticated. Application data, catalog search, annotations, rubric governance, and evaluation-job endpoints require `API_ACCESS_TOKEN` when configured; send it as `X-API-Key`. Protected mutation/provider routes are also subject to a lightweight in-process rate limiter. This is demo-grade access control, not multi-tenant identity or production authorization.
 
+## Judge calibration dataset workflow
+
+Apply `supabase/judge_calibration.sql` after the Quality Operations v2 migrations. The migration creates a versioned calibration dataset, blinded review items, independent reviewer submissions, and a separate adjudication ledger. Access is backend-only.
+
+1. Run judge-enabled catalog evaluations and identify a diverse set of successful traces.
+2. Create a calibration dataset using `POST /ops/calibration/datasets` with at least two successful trace IDs. The builder assigns deterministic validation/holdout splits by prompt-family group, so responses to the same case cannot leak across splits.
+3. Reviewers independently label items using `GET /ops/calibration/datasets/{dataset_id}/items` and `POST /ops/calibration/items/{item_id}/reviews`. The review payload accepts fail/review/pass, per-dimension labels, evidence, and confidence. Reviewer IDs must be distinct; each reviewer can submit once per item. The reviewer endpoint does not reveal model/provider identity or judge labels.
+4. A third person adjudicates after both independent reviews using `POST /ops/calibration/items/{item_id}/adjudicate`.
+5. Freeze the dataset using `POST /ops/calibration/datasets/{dataset_id}/freeze`. Freeze is blocked until every item has two independent reviews and an adjudication. After freeze, no further labels can be added.
+6. Export the completed records using `GET /ops/calibration/datasets/{dataset_id}/export`. Save the JSONL records and run `python -m backend.calibration input.jsonl --output calibration_report.json`.
+
+Thresholds are selected from validation labels only. The frozen holdout is evaluated by the calibration script after threshold selection. Do not inspect holdout metrics to tune the thresholds; create a new dataset version and a new holdout if recalibration is necessary. A dataset with too few examples or missing class coverage should be treated as exploratory, not as a validated judge.
+
 ## Known limitations and next hardening steps
 
 - General benchmark execution is synchronous and can exceed request timeouts at larger case/model counts. Optional judge mode is limited to 10 cases, but the judge calls still increase latency and provider cost.
