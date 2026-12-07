@@ -153,9 +153,20 @@ def _post(
             )
         else:
             if response.status_code >= 400:
+                if response.status_code in {401, 403}:
+                    auth_message = (
+                        "Provider authentication failed"
+                        if response.status_code == 401
+                        else "Provider access was denied"
+                    )
+                    message = f"{auth_message} (HTTP {response.status_code}): {response.text[:500]}"
+                    error_type = "provider_auth_error"
+                else:
+                    message = f"Provider returned HTTP {response.status_code}: {response.text[:500]}"
+                    error_type = "rate_limited" if response.status_code == 429 else "provider_http_error"
                 last_error = ProviderError(
-                    f"Provider returned HTTP {response.status_code}: {response.text[:500]}",
-                    error_type="rate_limited" if response.status_code == 429 else "provider_http_error",
+                    message,
+                    error_type=error_type,
                     retryable=response.status_code in RETRYABLE_STATUS_CODES,
                     status_code=response.status_code,
                     retry_after=(
