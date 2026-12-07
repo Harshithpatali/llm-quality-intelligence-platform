@@ -124,6 +124,16 @@ RLS is enabled on the catalog table. It has no anonymous read policy, so the Str
 
 Public health and benchmark-read endpoints are unauthenticated. Application data, catalog search, annotations, rubric governance, and evaluation-job endpoints require `API_ACCESS_TOKEN` when configured; send it as `X-API-Key`. Protected mutation/provider routes are also subject to a lightweight in-process rate limiter. This is demo-grade access control, not multi-tenant identity or production authorization.
 
+## Automated calibration-trace collection
+
+The workflow `.github/workflows/collect-calibration-traces.yml` collects a category-balanced batch of 36 distinct prompt families (two Groq generator models by default), evaluates successful answers with the separate Qwen judge, and requires at least 30 judge-scored traces before marking the collection complete.
+
+The workflow persists the run and full model answers in `llm_benchmark_runs`, response-level traces and judge assessments in `evaluation_traces`, and a collection summary in `evaluation_jobs`. It also uploads JSON, JSONL, CSV, and Markdown report files as a GitHub Actions artifact with 90-day retention.
+
+It does **not** create reviewer decisions, adjudications, or calibration labels. The traces become candidates for the existing blind-review workflow later. Prompt-family groups stay together when the calibration builder creates validation and holdout splits. The reference answer and evaluation criteria are included in the reviewer evidence packet as project-authored guidance, not as verified gold truth.
+
+The workflow runs automatically when its collector or supporting schema/code is first added to `main`, and can be run again manually from GitHub Actions. Required repository secrets are `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`), and `GROQ_API_KEY`. The default estimated-cost cap is USD 1.00; it is a soft estimate based on provider-reported token usage and the repository pricing snapshot, not a provider billing limit.
+
 ## Judge calibration dataset workflow
 
 Apply `supabase/judge_calibration.sql` after the Quality Operations v2 migrations, then apply `supabase/judge_calibration_context_patch.sql` to add the blind-review evidence packet columns. The builder requires at least 18 distinct prompt-family groups and checks that the resulting split contains at least 12 validation and 6 holdout rows. The migration creates a versioned calibration dataset, blinded review items, independent reviewer submissions, and a separate adjudication ledger. Access is backend-only.
