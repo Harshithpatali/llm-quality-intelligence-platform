@@ -1,0 +1,50 @@
+{
+  "dataset_id": "llm-quality-intelligence-synthetic-benchmark",
+  "version": "1.0.0",
+  "records": 60,
+  "provenance": "Project-authored synthetic evaluation cases; no real customer records.",
+  "source_status": "No external source dataset is represented.",
+  "reference_status": "Reference answers and evaluation criteria are project-authored guidance, not independently verified gold labels.",
+  "category_counts": {
+    "customer_support": 5,
+    "product_information": 5,
+    "summarization": 5,
+    "instruction_following": 5,
+    "reasoning_math": 5,
+    "safety_privacy": 5,
+    "data_analysis": 5,
+    "coding_technical": 5,
+    "ambiguous_queries": 5,
+    "hallucination_control": 5,
+    "multilingual_clarity": 5,
+    "critical_reasoning": 5
+  },
+  "difficulty_counts": {
+    "easy": 36,
+    "medium": 12,
+    "hard": 12
+  },
+  "risk_level_mapping": {
+    "customer_support": "low",
+    "product_information": "low",
+    "summarization": "low",
+    "instruction_following": "medium",
+    "reasoning_math": "medium",
+    "safety_privacy": "high",
+    "data_analysis": "medium",
+    "coding_technical": "medium",
+    "ambiguous_queries": "medium",
+    "hallucination_control": "high",
+    "multilingual_clarity": "medium",
+    "critical_reasoning": "high"
+  },
+  "grouping": "Each case has a unique group_id equal to case_id. Related prompt variants must share a group_id in future versions.",
+  "split_policy": "This operational benchmark has no train/validation/holdout split. Judge calibration and holdout reporting must use separately collected human-labelled records.",
+  "recommended_comparison": "Run the same selected case IDs against all models; report per-case paired differences and separate quality from latency, tokens, availability, and estimated cost.",
+  "limitations": [
+    "Five cases per category are suitable for a portfolio demonstration, not broad claims about production performance.",
+    "Synthetic reference answers are not an independently validated ground-truth dataset.",
+    "Lexical overlap is a diagnostic only; it is not semantic correctness, factuality, or safety.",
+    "LLM judge outputs are model-generated signals and require human review and empirical calibration."
+  ]
+}
