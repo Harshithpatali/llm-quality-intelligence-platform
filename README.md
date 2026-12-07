@@ -126,7 +126,7 @@ Public health and benchmark-read endpoints are unauthenticated. Application data
 
 ## Judge calibration dataset workflow
 
-Apply `supabase/judge_calibration.sql` after the Quality Operations v2 migrations. The migration creates a versioned calibration dataset, blinded review items, independent reviewer submissions, and a separate adjudication ledger. Access is backend-only.
+Apply `supabase/judge_calibration.sql` after the Quality Operations v2 migrations, then apply `supabase/judge_calibration_context_patch.sql` to add the blind-review evidence packet columns. The migration creates a versioned calibration dataset, blinded review items, independent reviewer submissions, and a separate adjudication ledger. Access is backend-only.
 
 1. Run judge-enabled catalog evaluations and identify a diverse set of successful traces.
 2. Discover eligible trace IDs using `GET /ops/calibration/candidates`. Create a calibration dataset using `POST /ops/calibration/datasets` with at least two successful trace IDs. The builder assigns deterministic validation/holdout splits by prompt-family group, so responses to the same case cannot leak across splits.
