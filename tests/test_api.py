@@ -58,3 +58,29 @@ def test_api_key_comparison_accepts_bearer_header(monkeypatch):
     protected_client = TestClient(main_module.app)
     assert protected_client.get("/runs", headers={"Authorization": "Bearer test-secret"}).status_code != 401
     assert protected_client.get("/runs", headers={"X-API-Key": "wrong"}).status_code == 401
+
+
+
+def test_calibration_review_request_requires_distinct_reviewer_identifier():
+    response = client.post(
+        "/ops/calibration/items/item-1/reviews",
+        json={
+            "reviewer_id": "a",
+            "decision": "pass",
+            "evidence": "The answer follows the supplied evidence.",
+            "confidence": 4,
+        },
+    )
+    assert response.status_code in {401, 503}
+
+
+def test_calibration_dataset_request_validates_trace_count():
+    response = client.post(
+        "/ops/calibration/datasets",
+        json={
+            "dataset_name": "test",
+            "trace_ids": ["only-one"],
+            "created_by": "review-lead",
+        },
+    )
+    assert response.status_code == 422
