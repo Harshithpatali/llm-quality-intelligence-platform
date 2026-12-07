@@ -25,3 +25,25 @@ def test_run_request_validation():
         json={"providers": ["unsupported-provider"], "limit": 5},
     )
     assert response.status_code == 422
+
+
+
+def test_benchmark_judge_mode_is_limited_to_ten_cases():
+    response = client.post(
+        "/benchmark/run",
+        json={
+            "providers": ["groq"],
+            "limit": 11,
+            "include_judge": True,
+        },
+    )
+    assert response.status_code == 422
+    assert "10 cases" in response.json()["detail"]
+
+
+def test_benchmark_limit_is_bounded_by_dataset_size():
+    response = client.post(
+        "/benchmark/run",
+        json={"providers": ["groq"], "limit": 61},
+    )
+    assert response.status_code == 422
