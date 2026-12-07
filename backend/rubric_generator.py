@@ -114,14 +114,10 @@ POLICY CONTEXT
         provider,
         model,
         prompt,
-        response_format={
-            "type": "json_schema",
-            "json_schema": {
-                "name": "quality_rubric",
-                "strict": True,
-                "schema": RUBRIC_SCHEMA,
-            },
-        },
+        # JSON-object mode avoids provider-specific strict-schema restrictions
+        # on dynamic rubric dimension names. The parsed object is still checked
+        # by validate_rubric() below before it can be saved as a draft.
+        response_format={"type": "json_object"},
         timeout=90,
     )
 
