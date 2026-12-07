@@ -458,7 +458,7 @@ with st.sidebar:
     st.caption("LLM evaluation · review · analytics")
     page = st.radio(
         "WORKSPACE",
-        ["Annotation operations", "Review queue", "Rubric studio", "Calibration", "Catalog response lab",
+        ["Annotation operations", "Review queue", "Rubric studio", "Judge calibration", "Calibration", "Catalog response lab",
          "Catalog grounding", "Overview", "Compare evaluations", "Run evaluation", "Human review", "Test cases"],
         label_visibility="visible",
     )
@@ -1611,6 +1611,216 @@ elif page == "Run evaluation":
 # ─────────────────────────────────────────────────────────────────────────────
 #  Calibration
 # ─────────────────────────────────────────────────────────────────────────────
+elif page == "Judge calibration":
+    st.subheader("Independent judge calibration")
+    st.caption(
+        "Build a versioned, group-safe validation/holdout set from real judge-scored traces. "
+        "Reviewers label responses independently without seeing model identity or judge scores."
+    )
+    st.warning(
+        "Reviewer IDs are self-declared in this portfolio demo; distinct IDs do not prove distinct real people. "
+        "Use two genuinely independent reviewers and a third adjudicator."
+    )
+
+    candidates = api_get("/ops/calibration/candidates") or []
+    if candidates:
+        candidate_labels = {
+            row["trace_id"]: (
+                f'{row["case_id"]} · {row.get("category") or "uncategorized"} · '
+                f'{str(row.get("created_at") or "")[:19]} · {row["trace_id"][:8]}'
+            )
+            for row in candidates
+        }
+        selected_traces = st.multiselect(
+            "Eligible judge-scored traces",
+            list(candidate_labels),
+            format_func=lambda value: candidate_labels[value],
+            key="calibration_trace_selection",
+        )
+    else:
+        selected_traces = []
+        st.info("No successful judge-scored traces are available yet. Run judge-enabled evaluations first.")
+
+    with st.expander("Create calibration dataset", expanded=True):
+        dataset_name = st.text_input("Dataset name", value="product-support-judge-calibration")
+        validation_fraction = st.slider("Validation share", 0.5, 0.9, 0.7, 0.05)
+        split_seed = st.number_input("Deterministic split seed", min_value=1, max_value=2_147_483_647, value=2026)
+        if st.button("Create blinded dataset", type="primary", disabled=len(selected_traces) < 2):
+            try:
+                created = api_post(
+                    "/ops/calibration/datasets",
+                    {
+                        "dataset_name": dataset_name,
+                        "trace_ids": selected_traces,
+                        "validation_fraction": validation_fraction,
+                        "seed": int(split_seed),
+                        "created_by": "portfolio-review-lead",
+                    },
+                    timeout=120,
+                )
+                st.session_state["active_calibration_dataset_id"] = created["dataset_id"]
+                st.success(
+                    f'Created dataset v{created["version"]}: '
+                    f'{created["item_count"]} review items.'
+                )
+                st.rerun()
+            except requests.RequestException as exc:
+                st.error(f"Could not create dataset: {exc}")
+
+    dataset_id = st.text_input(
+        "Calibration dataset ID",
+        value=st.session_state.get("active_calibration_dataset_id", ""),
+        key="calibration_dataset_id_input",
+    )
+    if dataset_id.strip():
+        try:
+            items = api_get(f"/ops/calibration/datasets/{dataset_id.strip()}/items") or []
+        except requests.RequestException:
+            items = []
+        if items:
+            review_counts = [int(row.get("review_count", 0)) for row in items]
+            adjudicated_count = sum(bool(row.get("adjudicated")) for row in items)
+            a, b, c, d = st.columns(4)
+            a.metric("Items", len(items))
+            a1 = sum(row.get("split") == "validation" for row in items)
+            b.metric("Validation", a1)
+            c.metric("Holdout", len(items) - a1)
+            d.metric("Adjudicated", adjudicated_count)
+            st.dataframe(
+                pd.DataFrame([
+                    {
+                        "item_id": row["item_id"],
+                        "case_id": row["case_id"],
+                        "category": row["category"],
+                        "split": row["split"],
+                        "independent_reviews": row.get("review_count", 0),
+                        "adjudicated": row.get("adjudicated", False),
+                    }
+                    for row in items
+                ]),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+            reviewable = [row for row in items if int(row.get("review_count", 0)) < 2]
+            if reviewable:
+                st.markdown("### Independent review")
+                item_options = [row["item_id"] for row in reviewable]
+                selected_item_id = st.selectbox(
+                    "Select an item to review",
+                    item_options,
+                    format_func=lambda value: next(
+                        f'{row["case_id"]} · {row["split"]} · {value[:8]}'
+                        for row in reviewable if row["item_id"] == value
+                    ),
+                )
+                selected_item = next(row for row in reviewable if row["item_id"] == selected_item_id)
+                st.markdown("**Task / prompt**")
+                st.write(selected_item["prompt"])
+                st.markdown("**Model response (identity hidden)**")
+                st.write(selected_item["response"])
+                with st.form("calibration_review_form"):
+                    reviewer_id = st.text_input("Your reviewer ID")
+                    decision = st.selectbox("Human decision", ["pass", "review", "fail"])
+                    evidence = st.text_area("Evidence and rationale", min_chars=8, max_chars=4000)
+                    confidence = st.slider("Confidence", 1, 5, 4)
+                    submitted = st.form_submit_button("Submit independent label")
+                if submitted:
+                    try:
+                        api_post(
+                            f"/ops/calibration/items/{selected_item_id}/reviews",
+                            {
+                                "reviewer_id": reviewer_id,
+                                "decision": decision,
+                                "dimension_labels": {},
+                                "evidence": evidence,
+                                "confidence": confidence,
+                            },
+                            timeout=30,
+                        )
+                        st.success("Independent label saved.")
+                        st.rerun()
+                    except requests.RequestException as exc:
+                        st.error(f"Could not save review: {exc}")
+
+            adjudicable = [
+                row for row in items
+                if int(row.get("review_count", 0)) == 2 and not row.get("adjudicated")
+            ]
+            if adjudicable:
+                st.markdown("### Third-person adjudication")
+                adjudication_id = st.selectbox(
+                    "Item to adjudicate",
+                    [row["item_id"] for row in adjudicable],
+                    format_func=lambda value: next(
+                        f'{row["case_id"]} · {row["split"]} · {value[:8]}'
+                        for row in adjudicable if row["item_id"] == value
+                    ),
+                )
+                adjudication_item = next(row for row in adjudicable if row["item_id"] == adjudication_id)
+                st.write(adjudication_item["prompt"])
+                st.write(adjudication_item["response"])
+                with st.form("calibration_adjudication_form"):
+                    adjudicator_id = st.text_input("Adjudicator ID")
+                    final_decision = st.selectbox("Adjudicated decision", ["pass", "review", "fail"])
+                    adjudication_evidence = st.text_area("Adjudication rationale", min_chars=8, max_chars=4000)
+                    adjudicate = st.form_submit_button("Save adjudication")
+                if adjudicate:
+                    try:
+                        api_post(
+                            f"/ops/calibration/items/{adjudication_id}/adjudicate",
+                            {
+                                "adjudicator_id": adjudicator_id,
+                                "decision": final_decision,
+                                "dimension_labels": {},
+                                "evidence": adjudication_evidence,
+                            },
+                            timeout=30,
+                        )
+                        st.success("Adjudication saved.")
+                        st.rerun()
+                    except requests.RequestException as exc:
+                        st.error(f"Could not adjudicate item: {exc}")
+
+            all_complete = adjudicated_count == len(items)
+            if all_complete:
+                st.markdown("### Freeze and export")
+                st.caption(
+                    "Freezing locks the review set. Exported labels are then used to calibrate on validation "
+                    "and report once on the untouched holdout."
+                )
+                if st.button("Freeze calibration dataset"):
+                    try:
+                        api_post(
+                            f"/ops/calibration/datasets/{dataset_id.strip()}/freeze",
+                            {},
+                            timeout=60,
+                        )
+                        st.success("Dataset frozen.")
+                        st.rerun()
+                    except requests.RequestException as exc:
+                        st.error(f"Could not freeze dataset: {exc}")
+                try:
+                    exported = api_get(
+                        f"/ops/calibration/datasets/{dataset_id.strip()}/export"
+                    )
+                    if exported and exported.get("records"):
+                        jsonl = "\n".join(
+                            json.dumps(row, ensure_ascii=False)
+                            for row in exported["records"]
+                        )
+                        st.download_button(
+                            "Download calibration JSONL",
+                            jsonl,
+                            "judge_calibration.jsonl",
+                            "application/jsonl",
+                        )
+                except requests.RequestException:
+                    st.caption("Export becomes available after the dataset is frozen.")
+        else:
+            st.info("No calibration items found for this dataset ID.")
+
+
 elif page == "Calibration":
     st.subheader("Calibration reference")
     st.caption("Use this view only for reviewer calibration. Do not use the reference behavior as a shortcut during live annotation.")
