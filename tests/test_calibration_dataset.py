@@ -25,10 +25,7 @@ def test_split_is_deterministic_and_prompt_groups_never_leak():
     traces = [
         _trace("t1", "case-1"),
         _trace("t2", "case-1"),
-        _trace("t3", "case-2"),
-        _trace("t4", "case-3"),
-        _trace("t5", "case-4"),
-        _trace("t6", "case-5"),
+        *[_trace(f"t{i}", f"case-{i}") for i in range(2, 20)],
     ]
     first = build_calibration_items(traces, seed=11)
     second = build_calibration_items(traces, seed=11)
@@ -43,7 +40,7 @@ def test_split_is_deterministic_and_prompt_groups_never_leak():
 
 
 def test_review_items_are_blinded_and_never_contain_judge_labels():
-    items = build_calibration_items([_trace("t1", "case-1"), _trace("t2", "case-2")])
+    items = build_calibration_items([_trace(f"t{i}", f"case-{i}") for i in range(1, 19)])
     assert all("provider" not in row and "model" not in row for row in items)
     assert all("judge_decision" not in row and "judge_score" not in row for row in items)
     assert all(row["reviewer_a_decision"] is None for row in items)
@@ -54,7 +51,7 @@ def test_review_items_are_blinded_and_never_contain_judge_labels():
 def test_failed_traces_are_excluded_and_invalid_judge_data_rejected():
     failed = _trace("bad", "bad-case")
     failed["status"] = "error"
-    rows = [_trace("t1", "case-1"), _trace("t2", "case-2"), failed]
+    rows = [_trace(f"t{i}", f"case-{i}") for i in range(1, 19)] + [failed]
     assert len(build_calibration_items(rows)) == 2
 
     broken = copy.deepcopy(rows[:2])
@@ -64,5 +61,5 @@ def test_failed_traces_are_excluded_and_invalid_judge_data_rejected():
 
 
 def test_split_requires_two_distinct_prompt_groups():
-    with pytest.raises(ValueError, match="two distinct"):
-        build_calibration_items([_trace("t1", "same"), _trace("t2", "same")])
+    with pytest.raises(ValueError, match="18 distinct"):
+        build_calibration_items([_trace(f"t{i}", "same") for i in range(1, 20)])
