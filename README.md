@@ -9,7 +9,7 @@ A portfolio-grade LLM evaluation workbench for reproducible model comparisons, r
 - Compare evaluation runs and inspect individual response traces.
 - Record structured human labels and reviewer notes.
 - Persist runs, annotations, and catalog grounding metadata in Supabase PostgreSQL.
-- Search 7,908 uploaded Amazon item-list metadata records across 29 marketplace domains.
+- Search 5,826 uploaded Amazon item-list metadata records using marketplace-aware catalog filters.
 - Run catalog-grounded response evaluations: keyword-search a product, send the same product-grounded question to three configured models, then score each response with a rubric across safety/privacy, relevance, correctness/grounding, completeness, policy/instruction following, and clarity.
 - Deploy the API as a Docker service on Render and the UI independently on Streamlit Community Cloud.
 - Run automated tests in GitHub Actions.
@@ -27,7 +27,7 @@ Render: Dockerized FastAPI ----> Groq API
 Supabase PostgreSQL <---- Amazon item-list metadata
 ```
 
-By default the demo API can run without an API token, but `API_ACCESS_TOKEN` can now protect application and paid-provider routes. A lightweight single-instance rate limit also protects expensive POST routes. Provider keys and the Supabase secret/service-role key must remain in Render environment variables and must never be placed in Streamlit secrets or committed to Git.
+By default the demo API can run without an API token, but `API_ACCESS_TOKEN` can now protect application and paid-provider routes. A lightweight in-process rate limit applies to protected POST routes. It resets on restart and is not shared across multiple service instances. Provider keys and the Supabase secret/service-role key must remain in Render environment variables and must never be placed in Streamlit secrets or committed to Git.
 
 ## Repository layout
 
@@ -47,7 +47,7 @@ requirements.txt         Python dependencies
 
 `data/benchmark.jsonl` contains 60 synthetic benchmark cases. It is a starter portfolio dataset, not real customer data or an externally validated gold standard.
 
-The deterministic evaluator reports token-level precision, recall, F1, coverage, missing/extra terms, and response-length diagnostics. Its composite remains explicitly labelled a lexical heuristic: it is not semantic correctness, factuality, relevance, or safety. A fluent or keyword-rich response can still be wrong. Use the independent rubric judge for triage and human review for final labels.
+The deterministic evaluator reports token-level precision, recall, F1, coverage, missing/extra terms, and response-length diagnostics. Its composite remains explicitly labelled a lexical heuristic: it is not semantic correctness, factuality, relevance, or safety. The optional independent rubric judge evaluates instruction-following, factual correctness, groundedness, relevance, completeness, safety/privacy, and clarity; judge mode is capped at 10 cases per run. Judge outputs remain model-generated signals, not ground truth. Use blind, independent human review and the calibration utility before making reliability claims.
 
 ## Local development
 
@@ -92,7 +92,7 @@ GitHub Actions runs the test suite on pushes and pull requests. The tests are de
 5. Configure `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (or the legacy `SUPABASE_SERVICE_ROLE_KEY`), `GROQ_API_KEY`, and `OPENROUTER_API_KEY`.
 6. Deploy the service.
 
-`API_ACCESS_TOKEN` is optional. When set, use the same token in Streamlit secrets. The backend listens on Render's injected `PORT`.
+`API_ACCESS_TOKEN` is optional for local demos but is configured on the hosted API. Keep it in Render environment variables and add the same token to Streamlit secrets and GitHub Actions secrets as needed. Never commit or disclose it. The backend listens on Render's injected `PORT`.
 
 ### Streamlit Community Cloud frontend
 
@@ -106,9 +106,9 @@ The frontend calls FastAPI; it does not connect directly to Supabase. When API p
 
 ### Database
 
-The reproducible schema is in `supabase/schema.sql`, with the annotation workflow in `supabase/operations_workflow.sql`, the catalog grounding table in `supabase/amazon_itemlist_metadata.sql`, and versioned rubric governance in `supabase/rubrics.sql`.
+The reproducible schema is in `supabase/schema.sql`, with the annotation workflow in `supabase/operations_workflow.sql`, the catalog grounding table in `supabase/amazon_itemlist_metadata.sql`, and versioned rubric governance in `supabase/rubrics.sql`. Apply the remaining `quality_operations_v2.sql` and patch migrations as documented before using evaluation-job and review-queue features.
 
-The catalog metadata was loaded into `public.amazon_itemlist_metadata` as 7,908 rows using a composite key of `item_id + domain_name`, preserving duplicate item IDs that occur across marketplaces. The raw 10 MB JSONL upload is intentionally not committed to GitHub; `scripts/load_amazon_itemlist.py` provides a repeatable local ingestion path when the source file is available.
+The supplied `data/final_clean_amazon.jsonl` catalog snapshot was loaded into `public.amazon_itemlist_metadata` as 5,826 rows using the composite key `item_id + domain_name`, preserving repeated item IDs that occur across marketplaces. The repository includes the normalized JSONL snapshot and `scripts/load_amazon_itemlist.py` provides a repeatable ingestion path. Treat this as product metadata only, not Amazon internal support, policy, or customer data.
 
 RLS is enabled on the catalog table. It has no anonymous read policy, so the Streamlit client accesses it only through the FastAPI backend. Backend database credentials remain server-side.
 
@@ -122,15 +122,15 @@ RLS is enabled on the catalog table. It has no anonymous read policy, so the Str
 - `GET /runs`, `GET /runs/{run_id}`: run history and details.
 - `POST /annotations`, `GET /annotations`: human review records.
 
-All endpoints are public in this demo deployment.
+Public health and benchmark-read endpoints are unauthenticated. Application data, catalog search, annotations, rubric governance, and evaluation-job endpoints require `API_ACCESS_TOKEN` when configured; send it as `X-API-Key`. Protected mutation/provider routes are also subject to a lightweight in-process rate limiter. This is demo-grade access control, not multi-tenant identity or production authorization.
 
 ## Known limitations and next hardening steps
 
-- Benchmark execution is synchronous; long runs can exceed request timeouts.
+- General benchmark execution is synchronous and can exceed request timeouts at larger case/model counts. Optional judge mode is limited to 10 cases, but the judge calls still increase latency and provider cost.
 - No public-API rate limit or spend quota is implemented yet.
 - No user identity, reviewer roles, or per-user audit trail.
-- Provider requests retry transient failures and honor bounded Retry-After delays; durable queueing is still needed for multi-worker production use.
-- The heuristic evaluator is a lexical diagnostic, not a validated quality metric. Judge calibration requires a human-labelled dataset.
+- Provider requests retry transient failures and honor bounded Retry-After delays; durable queueing is still needed for multi-worker production use. Catalog evaluation jobs currently use FastAPI in-process background tasks, which are not durable across process restarts.
+- The lexical evaluator is only a diagnostic. The judge has not been empirically validated until a sufficiently sized, independently human-labelled dataset is collected. The benchmark remains small and synthetic.
 - Render free services may sleep when idle.
 
 Before treating this as a production service, implement rate limiting and provider budgets, background jobs, robust retry handling, identity/authorization, observability, retention controls, and evaluation calibration against human judgments.
