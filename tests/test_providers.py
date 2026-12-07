@@ -63,3 +63,45 @@ def test_post_does_not_retry_non_retryable_errors(monkeypatch):
         _post("https://example.test", "secret", "model", "prompt", max_retries=3)
     assert error.value.status_code == 400
     assert error.value.retryable is False
+
+
+
+def test_cost_estimate_is_unknown_when_any_usage_counter_is_missing():
+    assert estimate_cost_usd("groq", "openai/gpt-oss-20b", 1000, None) is None
+    assert estimate_cost_usd("groq", "openai/gpt-oss-20b", None, 1000) is None
+
+
+def test_post_sends_separate_system_and_user_messages(monkeypatch):
+    response = Mock(status_code=200)
+    response.json.return_value = {
+        "choices": [{"message": {"content": "answer"}}],
+        "usage": {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17},
+    }
+    captured = {}
+    def fake_post(url, headers, json, timeout):
+        captured.update(json)
+        return response
+    monkeypatch.setattr("backend.providers.requests.post", fake_post)
+    _post(
+        "https://example.test",
+        "secret",
+        "model",
+        "user data",
+        system_prompt="strict evaluator",
+    )
+    assert captured["messages"] == [
+        {"role": "system", "content": "strict evaluator"},
+        {"role": "user", "content": "user data"},
+    ]
+
+
+def test_post_rejects_empty_provider_response(monkeypatch):
+    response = Mock(status_code=200)
+    response.json.return_value = {
+        "choices": [{"message": {"content": ""}}],
+        "usage": {},
+    }
+    monkeypatch.setattr("backend.providers.requests.post", lambda *a, **k: response)
+    with pytest.raises(ProviderError) as error:
+        _post("https://example.test", "secret", "model", "prompt")
+    assert error.value.error_type == "invalid_provider_response"
