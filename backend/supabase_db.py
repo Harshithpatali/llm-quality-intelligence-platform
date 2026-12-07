@@ -1068,8 +1068,6 @@ def list_calibration_items(dataset_id: str, split: str | None = None) -> list[di
             .eq("item_id", row["item_id"])
             .limit(1).execute().data
         )
-        row["dimension_names"] = sorted((row.get("judge_dimensions") or {}).keys())
-        row.pop("judge_dimensions", None)
         row["review_count"] = len(reviews)
         row["adjudicated"] = bool(adjudication)
     return rows
