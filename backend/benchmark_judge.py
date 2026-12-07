@@ -6,7 +6,11 @@ import json
 from typing import Any
 
 from . import config
-from .catalog_eval import normalize_rubric_result
+from .catalog_eval import (
+    _extract_json,
+    _judge_response_schema,
+    normalize_rubric_result,
+)
 from .providers import ProviderError, call_provider
 
 BENCHMARK_RUBRIC: dict[str, Any] = {
@@ -94,13 +98,13 @@ def judge_benchmark_response(
         model,
         prompt,
         system_prompt=JUDGE_SYSTEM_PROMPT,
-        response_format=None,
+        response_format=_judge_response_schema(BENCHMARK_RUBRIC),
         timeout=90,
     )
     try:
-        parsed = json.loads(output["response"])
-    except json.JSONDecodeError as exc:
-        raise ValueError("Benchmark judge did not return valid JSON.") from exc
+        parsed = _extract_json(output["response"])
+    except ValueError as exc:
+        raise ValueError("Benchmark judge did not return a valid JSON object.") from exc
     normalized = normalize_rubric_result(parsed, BENCHMARK_RUBRIC)
     normalized.update({
         "judge_provider": provider,
