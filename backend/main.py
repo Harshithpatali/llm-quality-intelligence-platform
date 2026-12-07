@@ -144,8 +144,18 @@ def benchmark():
 
 @app.post("/benchmark/run", dependencies=protected())
 def run(req: RunRequest):
+    if req.include_judge and req.limit > 10:
+        raise HTTPException(
+            status_code=422,
+            detail="LLM judge mode is limited to 10 cases per run to control provider cost and latency.",
+        )
     try:
-        return run_benchmark(req.providers, req.limit, req.categories)
+        return run_benchmark(
+            req.providers,
+            req.limit,
+            req.categories,
+            include_judge=req.include_judge,
+        )
     except Exception as exc:
         logger.exception("Benchmark execution failed")
         raise HTTPException(
