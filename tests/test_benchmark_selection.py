@@ -105,3 +105,85 @@ def test_benchmark_judge_mode_rejects_more_than_ten_cases(monkeypatch):
     )
     with pytest.raises(ValueError, match="limited to 10 cases"):
         benchmark.run_benchmark(["groq"], limit=11, include_judge=True)
+
+
+
+def test_paired_model_comparison_matches_case_and_run_and_bootstraps():
+    from backend.paired_comparison import paired_model_comparison
+
+    rows = []
+    for i, (baseline, candidate) in enumerate([(70, 80), (75, 75), (90, 85), (60, 80)]):
+        rows.extend([
+            {
+                "run_id": "run-1",
+                "case_id": f"C-{i}",
+                "provider": "groq",
+                "model": "baseline",
+                "status": "success",
+                "rubric_evaluation": {"overall_score": baseline},
+            },
+            {
+                "run_id": "run-1",
+                "case_id": f"C-{i}",
+                "provider": "groq",
+                "model": "candidate",
+                "status": "success",
+                "rubric_evaluation": {"overall_score": candidate},
+            },
+        ])
+
+    # A failed model response and an unmatched case are not treated as paired scores.
+    rows.append({
+        "run_id": "run-1", "case_id": "C-4", "provider": "groq",
+        "model": "baseline", "status": "success",
+        "rubric_evaluation": {"overall_score": 90},
+    })
+    rows.append({
+        "run_id": "run-1", "case_id": "C-5", "provider": "groq",
+        "model": "candidate", "status": "error",
+    })
+
+    report = paired_model_comparison(
+        rows,
+        "groq/baseline",
+        "groq/candidate",
+        metric="rubric_score",
+        bootstrap_iterations=500,
+        seed=7,
+    )
+    assert report["matched_pairs"] == 4
+    assert report["candidate_wins"] == 2
+    assert report["ties"] == 1
+    assert report["candidate_losses"] == 1
+    assert report["unmatched_baseline_cases"] == 1
+    assert report["mean_paired_difference"] == 7.5
+    assert report["bootstrap_mean_difference_ci_95"][0] <= 7.5
+    assert report["small_sample_warning"] is not None
+
+
+def test_paired_model_comparison_rejects_duplicate_model_case_pairs():
+    import pytest
+    from backend.paired_comparison import paired_model_comparison
+
+    rows = [
+        {"case_id": "C1", "provider": "p", "model": "a", "status": "success",
+         "evaluation": {"heuristic_score": 80}},
+        {"case_id": "C1", "provider": "p", "model": "a", "status": "success",
+         "evaluation": {"heuristic_score": 80}},
+        {"case_id": "C1", "provider": "p", "model": "b", "status": "success",
+         "evaluation": {"heuristic_score": 90}},
+    ]
+    with pytest.raises(ValueError, match="Duplicate score"):
+        paired_model_comparison(rows, "p/a", "p/b", metric="heuristic_score")
+
+
+def test_paired_model_comparison_requires_matching_successful_scores():
+    import pytest
+    from backend.paired_comparison import paired_model_comparison
+
+    with pytest.raises(ValueError, match="No matched successful"):
+        paired_model_comparison(
+            [{"case_id": "C1", "provider": "p", "model": "a", "status": "success",
+              "evaluation": {"heuristic_score": 90}}],
+            "p/a", "p/b", metric="heuristic_score",
+        )
