@@ -129,7 +129,7 @@ Public health and benchmark-read endpoints are unauthenticated. Application data
 Apply `supabase/judge_calibration.sql` after the Quality Operations v2 migrations. The migration creates a versioned calibration dataset, blinded review items, independent reviewer submissions, and a separate adjudication ledger. Access is backend-only.
 
 1. Run judge-enabled catalog evaluations and identify a diverse set of successful traces.
-2. Create a calibration dataset using `POST /ops/calibration/datasets` with at least two successful trace IDs. The builder assigns deterministic validation/holdout splits by prompt-family group, so responses to the same case cannot leak across splits.
+2. Discover eligible trace IDs using `GET /ops/calibration/candidates`. Create a calibration dataset using `POST /ops/calibration/datasets` with at least two successful trace IDs. The builder assigns deterministic validation/holdout splits by prompt-family group, so responses to the same case cannot leak across splits.
 3. Reviewers independently label items using `GET /ops/calibration/datasets/{dataset_id}/items` and `POST /ops/calibration/items/{item_id}/reviews`. The review payload accepts fail/review/pass, per-dimension labels, evidence, and confidence. Reviewer IDs must be distinct; each reviewer can submit once per item. The reviewer endpoint does not reveal model/provider identity or judge labels.
 4. A third person adjudicates after both independent reviews using `POST /ops/calibration/items/{item_id}/adjudicate`.
 5. Freeze the dataset using `POST /ops/calibration/datasets/{dataset_id}/freeze`. Freeze is blocked until every item has two independent reviews and an adjudication. After freeze, no further labels can be added.
