@@ -747,6 +747,21 @@ def create_judge_calibration_dataset(req: CalibrationDatasetRequest):
         raise HTTPException(status_code=503, detail="Could not create calibration dataset; apply supabase/judge_calibration.sql.") from exc
 
 
+
+@app.get("/ops/calibration/datasets/{dataset_id}", dependencies=[Depends(require_api_key)])
+def calibration_dataset_detail(dataset_id: str):
+    try:
+        dataset = db.get_calibration_dataset(dataset_id)
+        if not dataset:
+            raise HTTPException(status_code=404, detail="Calibration dataset not found.")
+        return dataset
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Could not retrieve calibration dataset")
+        raise HTTPException(status_code=503, detail="Could not retrieve calibration dataset") from exc
+
+
 @app.get("/ops/calibration/datasets/{dataset_id}/items", dependencies=[Depends(require_api_key)])
 def calibration_items(dataset_id: str, split: str | None = None):
     if split not in {None, "validation", "holdout"}:
