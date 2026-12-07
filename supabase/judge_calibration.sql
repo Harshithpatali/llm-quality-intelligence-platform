@@ -95,3 +95,22 @@ drop trigger if exists trg_enforce_two_calibration_reviews
 create trigger trg_enforce_two_calibration_reviews
 before insert on public.judge_calibration_reviews
 for each row execute function public.enforce_two_calibration_reviews();
+
+
+-- Explicitly keep all calibration data backend-only.
+revoke all on public.judge_calibration_datasets,
+  public.judge_calibration_items,
+  public.judge_calibration_reviews,
+  public.judge_calibration_adjudications
+  from anon, authenticated;
+
+grant select, insert, update, delete on public.judge_calibration_datasets,
+  public.judge_calibration_items,
+  public.judge_calibration_reviews,
+  public.judge_calibration_adjudications
+  to service_role;
+
+revoke all on function public.enforce_two_calibration_reviews()
+  from public, anon, authenticated;
+grant execute on function public.enforce_two_calibration_reviews()
+  to service_role;
