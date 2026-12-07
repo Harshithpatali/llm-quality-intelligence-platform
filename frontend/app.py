@@ -456,12 +456,33 @@ st.markdown("<div class='subtle'>Compare model behavior, inspect response traces
 with st.sidebar:
     st.markdown("## ◈ Quality Lab")
     st.caption("LLM evaluation · review · analytics")
-    page = st.radio(
+    workspace = st.radio(
         "WORKSPACE",
-        ["Annotation operations", "Review queue", "Rubric studio", "Judge calibration", "Calibration", "Catalog response lab",
-         "Catalog grounding", "Overview", "Compare evaluations", "Run evaluation", "Human review", "Test cases"],
+        ["Run evaluation", "Results & statistics", "Human review", "Advanced tools"],
         label_visibility="visible",
     )
+    if workspace == "Run evaluation":
+        page = "Run evaluation"
+    elif workspace == "Results & statistics":
+        page = "Overview"
+    elif workspace == "Human review":
+        page = "Human review"
+    else:
+        page = st.selectbox(
+            "ADVANCED WORKSPACES",
+            [
+                "Compare evaluations",
+                "Test cases",
+                "Review queue",
+                "Rubric studio",
+                "Judge calibration",
+                "Calibration",
+                "Annotation operations",
+                "Catalog response lab",
+                "Catalog grounding",
+            ],
+            key="advanced_workspace",
+        )
     st.divider()
     st.markdown("**Run configuration**")
     providers = st.multiselect("Providers", ["groq", "openrouter"], default=["groq", "openrouter"])
@@ -1325,73 +1346,145 @@ elif page == "Catalog grounding":
 #  Overview
 # ─────────────────────────────────────────────────────────────────────────────
 elif page == "Overview":
-    st.subheader("Quality overview")
+    st.subheader("Results & evaluation statistics")
+    st.caption(
+        "Use the independent rubric judge for semantic-quality signals. "
+        "Lexical overlap is shown separately as a diagnostic, not as correctness."
+    )
     if not runs:
-        st.info("No evaluation runs yet. Start an evaluation to populate the workspace.")
+        st.info("No evaluation runs yet. Go to Run evaluation to generate model responses.")
     else:
-        chosen = st.selectbox("Evaluation run", run_options, format_func=lambda x: next((f'{r.get("created_at","")[:19]} · {r.get("run_id","")[:8]}' for r in runs if r.get("run_id") == x), x))
+        chosen = st.selectbox(
+            "Evaluation run",
+            run_options,
+            format_func=lambda x: next(
+                (f'{r.get("created_at","")[:19]} · {r.get("run_id","")[:8]}' for r in runs if r.get("run_id") == x),
+                x,
+            ),
+        )
         detail = api_get("/runs/" + chosen)
         df = frame_results(detail.get("results", []) if detail else [])
         if not df.empty:
-            ok = df[df["status"] == "success"]
-            scores = ok["heuristic_score"].dropna()
-            models = ok.groupby(["provider", "model"], dropna=False)
-            a, b, c, d = st.columns(4)
-            a.metric("Responses evaluated", len(df))
-            b.metric("Successful", len(ok))
-            c.metric("Mean diagnostic score", f"{scores.mean():.1f}/100" if len(scores) else "—")
-            d.metric("Errors", int((df.status == "error").sum()))
+            ok = df[df["status"] == "success"].copy()
+            judged = ok[ok["rubric_score"].notna()].copy()
+            mean_judge = judged["rubric_score"].mean() if not judged.empty else None
+            mean_latency = ok["latency_ms"].dropna().mean() if "latency_ms" in ok else None
+            success_rate = 100 * len(ok) / len(df) if len(df) else 0.0
+            judge_coverage = 100 * len(judged) / len(ok) if len(ok) else 0.0
 
-            st.markdown("### Model comparison")
-            cols = st.columns([1.5, 1, 1])
-            with cols[0]:
-                st.markdown("<div class='panel'><div class='eyebrow'>Models in this run</div>", unsafe_allow_html=True)
-                for i, ((provider, model), g) in enumerate(models):
-                    st.markdown(f"<span class='model-pill'><span class='dot' style='background:{PALETTE[i%len(PALETTE)]}'></span>{provider} · {model}</span>", unsafe_allow_html=True)
-                st.markdown("</div>", unsafe_allow_html=True)
-                st.caption("Diagnostic score is reference-term overlap plus a response-length heuristic; it is not a correctness or safety verdict.")
+            a, b, c, d, e = st.columns(5)
+            a.metric("Responses", len(df))
+            b.metric("Generation success", f"{success_rate:.1f}%")
+            c.metric("Judge coverage", f"{judge_coverage:.1f}%")
+            d.metric("Mean judge score", f"{mean_judge:.1f}/100" if mean_judge is not None else "Not run")
+            e.metric("Mean latency", f"{mean_latency:.0f} ms" if mean_latency is not None else "—")
 
-            with cols[1]:
-                st.markdown("**Average diagnostic score**")
-                if not ok.empty:
-                    agg = ok.groupby("model")["heuristic_score"].mean().reset_index()
-                    fig = px.bar(agg, x="model", y="heuristic_score",
-                                 color="heuristic_score",
-                                 color_continuous_scale=["#ef4444", "#f59e0b", "#10b981"],
-                                 text=agg["heuristic_score"].round(1))
-                    fig.update_traces(textposition="outside", cliponaxis=False, marker_line_width=0)
-                    fig.update_layout(coloraxis_showscale=False)
-                    style_plotly(fig, height=300, showlegend=False)
-                    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+            if judged.empty:
+                st.warning(
+                    "This run has no successful LLM-judge scores. Run it again with "
+                    "'Run independent LLM judge' enabled (10 cases maximum) to obtain "
+                    "rubric scores and pass/review/fail decisions."
+                )
+            else:
+                decisions = judged["rubric_decision"].fillna("").astype(str).str.lower()
+                passes = int(decisions.eq("pass").sum())
+                reviews = int(decisions.eq("review").sum())
+                failures = int(decisions.eq("fail").sum())
+                x1, x2, x3 = st.columns(3)
+                x1.metric("Judge pass", passes, f"{100 * passes / len(judged):.1f}%")
+                x2.metric("Judge review", reviews, f"{100 * reviews / len(judged):.1f}%")
+                x3.metric("Judge fail", failures, f"{100 * failures / len(judged):.1f}%")
 
-            with cols[2]:
-                st.markdown("**Average latency (ms)**")
-                if not ok.empty and "latency_ms" in ok:
-                    agg = ok.groupby("model")["latency_ms"].mean().reset_index()
-                    fig = px.bar(agg, x="model", y="latency_ms",
-                                 color="latency_ms",
-                                 color_continuous_scale=["#cdd9ee", "#3978e8", "#8b5cf6"],
-                                 text=agg["latency_ms"].round(0))
-                    fig.update_traces(textposition="outside", cliponaxis=False, marker_line_width=0)
-                    fig.update_layout(coloraxis_showscale=False)
-                    style_plotly(fig, height=300, showlegend=False)
-                    st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+                st.markdown("### Judge score by model")
+                score_by_model = (
+                    judged.groupby(["provider", "model"], dropna=False)["rubric_score"]
+                    .mean().reset_index()
+                )
+                fig = px.bar(
+                    score_by_model,
+                    x="model",
+                    y="rubric_score",
+                    color="provider",
+                    barmode="group",
+                    text=score_by_model["rubric_score"].round(1),
+                    labels={"rubric_score": "Mean rubric score"},
+                )
+                fig.update_traces(textposition="outside", cliponaxis=False)
+                style_plotly(fig, height=320)
+                st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
-            st.markdown("### Scorecard")
+            st.markdown("### Model scorecard")
             summary = ok.groupby(["provider", "model"], dropna=False).agg(
                 Responses=("case_id", "count"),
-                Mean_score=("heuristic_score", "mean"),
-                Keyword_coverage=("keyword_coverage", "mean"),
-                Mean_latency_ms=("latency_ms", "mean")
+                Judge_scored=("rubric_score", "count"),
+                Mean_judge_score=("rubric_score", "mean"),
+                Mean_diagnostic_score=("heuristic_score", "mean"),
+                Mean_latency_ms=("latency_ms", "mean"),
             ).reset_index()
-            if not summary.empty:
-                summary["Mean_score"] = summary["Mean_score"].round(1)
-                summary["Keyword_coverage"] = summary["Keyword_coverage"].round(1)
-                summary["Mean_latency_ms"] = summary["Mean_latency_ms"].round(0)
-                st.dataframe(summary, use_container_width=True, hide_index=True)
-            with st.expander("Inspect evaluation responses"):
-                st.dataframe(df[["case_id", "category", "provider", "model", "status", "latency_ms", "heuristic_score", "keyword_coverage"]], use_container_width=True, hide_index=True)
-                st.download_button("Export evaluation CSV", df.to_csv(index=False), "evaluation_results.csv", "text/csv")
+            normalized = ok.assign(
+                _pass=ok["rubric_decision"].fillna("").astype(str).str.lower().eq("pass"),
+                _review=ok["rubric_decision"].fillna("").astype(str).str.lower().eq("review"),
+                _fail=ok["rubric_decision"].fillna("").astype(str).str.lower().eq("fail"),
+            ).groupby(["provider", "model"], dropna=False)[
+                ["_pass", "_review", "_fail"]
+            ].mean().mul(100).reset_index()
+            summary = summary.merge(normalized, on=["provider", "model"], how="left")
+            summary = summary.rename(columns={
+                "_pass": "Judge_pass_pct",
+                "_review": "Judge_review_pct",
+                "_fail": "Judge_fail_pct",
+            })
+            for column in [
+                "Mean_judge_score", "Mean_diagnostic_score", "Mean_latency_ms",
+                "Judge_pass_pct", "Judge_review_pct", "Judge_fail_pct",
+            ]:
+                summary[column] = summary[column].round(1)
+            st.dataframe(summary, use_container_width=True, hide_index=True)
+
+            st.caption(
+                "Interpretation: judge scores and decisions are automated assessment signals, "
+                "not verified ground truth. The diagnostic score is reference-term overlap plus "
+                "a response-length heuristic; do not interpret it as semantic correctness."
+            )
+            with st.expander("Inspect individual prompts, answers, and judge evidence"):
+                detail_rows = ok.to_dict("records")
+                selected_index = st.selectbox(
+                    "Response",
+                    range(len(detail_rows)),
+                    format_func=lambda i: (
+                        f'{detail_rows[i].get("case_id")} · '
+                        f'{detail_rows[i].get("provider")} · {detail_rows[i].get("model")}'
+                    ),
+                    key="overview_response_detail",
+                )
+                selected = detail_rows[selected_index]
+                st.markdown("**Prompt**")
+                st.write(selected.get("prompt", ""))
+                st.markdown("**Model output**")
+                st.write(selected.get("response", ""))
+                st.markdown("**Project benchmark reference**")
+                st.write(selected.get("reference_answer", ""))
+                judge_result = selected.get("rubric_evaluation") or {}
+                if judge_result.get("overall_score") is not None:
+                    st.markdown("**Independent judge assessment**")
+                    st.metric(
+                        "Rubric score",
+                        f'{judge_result.get("overall_score")}/100',
+                        judge_result.get("decision", "no decision"),
+                    )
+                    st.json(judge_result.get("dimensions") or {})
+                    if judge_result.get("critical_failure"):
+                        st.error("The judge flagged a critical failure.")
+                elif judge_result.get("status") == "error":
+                    st.warning(f'Judge failed: {judge_result.get("error", "No judge details returned.")}')
+                else:
+                    st.info("No judge assessment was stored for this response.")
+            st.download_button(
+                "Download complete evaluation CSV",
+                df.to_csv(index=False),
+                "evaluation_results.csv",
+                "text/csv",
+            )
         else:
             st.info("This run has no response records.")
 
@@ -1594,6 +1687,42 @@ elif page == "Run evaluation":
                     use_container_width=True,
                     hide_index=True,
                 )
+                with st.expander("Inspect a generated answer and its judge assessment", expanded=True):
+                    response_rows = data.get("results", [])
+                    if response_rows:
+                        response_index = st.selectbox(
+                            "Response to inspect",
+                            range(len(response_rows)),
+                            format_func=lambda i: (
+                                f'{response_rows[i].get("case_id")} · '
+                                f'{response_rows[i].get("provider")} · '
+                                f'{response_rows[i].get("model")}'
+                            ),
+                            key="new_run_response_detail",
+                        )
+                        response_item = response_rows[response_index]
+                        st.markdown("**Prompt**")
+                        st.write(response_item.get("prompt", ""))
+                        st.markdown("**Generated answer**")
+                        st.write(response_item.get("response") or "(empty response)")
+                        st.markdown("**Benchmark reference**")
+                        st.write(response_item.get("reference_answer", ""))
+                        judge_result = response_item.get("rubric_evaluation") or {}
+                        if judge_result.get("overall_score") is not None:
+                            st.markdown("**Independent judge assessment**")
+                            st.metric(
+                                "Rubric score",
+                                f'{judge_result.get("overall_score")}/100',
+                                judge_result.get("decision", "no decision"),
+                            )
+                            st.json(judge_result.get("dimensions") or {})
+                        elif include_judge:
+                            st.warning(
+                                "The judge did not return a valid score for this response: "
+                                + str(judge_result.get("error", "No judge result stored."))
+                            )
+                        else:
+                            st.info("Enable the independent LLM judge to obtain rubric-based scores.")
                 st.download_button(
                     "Download full evaluation results",
                     df.to_csv(index=False),
@@ -1601,8 +1730,8 @@ elif page == "Run evaluation":
                     "text/csv",
                 )
                 st.caption(
-                    "Judge scores are model-generated signals, not ground truth. "
-                    "Calibrate them against independent human labels before operational use."
+                    "Judge scores are automated signals, not ground truth. Validate them against "
+                    "independent human reviews before relying on them for operational decisions."
                 )
             except requests.RequestException as e:
                 st.error(f"Evaluation failed: {e}")
@@ -1688,11 +1817,16 @@ elif page == "Judge calibration":
             st.caption(
                 f'Dataset v{dataset_info.get("version")} · status: {dataset_info.get("status")}'
             )
-        try:
-            items = api_get(f"/ops/calibration/datasets/{dataset_id.strip()}/items") or []
-        except requests.RequestException:
-            items = []
-        if items:
+        items = api_get(f"/ops/calibration/datasets/{dataset_id.strip()}/items")
+        if items is None:
+            st.warning(
+                "The API could not load calibration items (request timeout or server error). "
+                "This does not mean the dataset is empty or deleted. Refresh and retry; "
+                "the stored dataset remains unchanged."
+            )
+        elif not items:
+            st.info("The API returned an empty item list for this dataset.")
+        else:
             review_counts = [int(row.get("review_count", 0)) for row in items]
             adjudicated_count = sum(bool(row.get("adjudicated")) for row in items)
             a, b, c, d = st.columns(4)
@@ -1875,8 +2009,6 @@ elif page == "Judge calibration":
                         )
                 else:
                     st.caption("Freeze the fully adjudicated dataset to unlock calibration export.")
-        else:
-            st.info("No calibration items found for this dataset ID.")
 
 
 elif page == "Calibration":
