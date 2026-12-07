@@ -30,6 +30,10 @@ _REQUIRED_TABLES = {
     "evaluation_jobs": "job_id",
     "evaluation_traces": "trace_id",
     "quality_review_queue": "review_id",
+    "judge_calibration_datasets": "dataset_id",
+    "judge_calibration_items": "item_id",
+    "judge_calibration_reviews": "review_id",
+    "judge_calibration_adjudications": "item_id",
 }
 
 _client: Client | None = None
