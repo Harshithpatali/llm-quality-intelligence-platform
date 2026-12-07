@@ -530,6 +530,8 @@ def save_evaluation_traces(run_id: str, traces: list[dict[str, Any]]) -> list[di
                 "run_id": run_id,
                 "run_type": trace.get("run_type", "catalog_response_evaluation"),
                 "case_id": trace.get("case_id"),
+                "group_id": trace.get("group_id"),
+                "evaluation_context": trace.get("evaluation_context") or {},
                 "item_id": trace.get("item_id"),
                 "domain_name": trace.get("domain_name"),
                 "user_query": trace.get("user_query", ""),
