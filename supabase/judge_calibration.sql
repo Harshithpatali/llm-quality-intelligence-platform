@@ -78,6 +78,7 @@ as $$
 declare
   existing_count integer;
 begin
+  perform pg_advisory_xact_lock(hashtextextended(new.item_id::text, 0));
   select count(*) into existing_count
   from public.judge_calibration_reviews
   where item_id = new.item_id;
