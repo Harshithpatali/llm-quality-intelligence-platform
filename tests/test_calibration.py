@@ -66,3 +66,34 @@ def test_invalid_scores_rejected():
     rows += [_row(20, "holdout", "pass", 1.2)]
     with pytest.raises(ValueError, match="judge_score"):
         analyze_reliability(rows)
+
+
+
+def test_dimension_disagreement_rates_use_their_own_denominators():
+    from backend.calibration import _dimension_report
+
+    rows = [
+        {
+            "dimensions": {
+                "grounding": {
+                    "judge": "fail",
+                    "adjudicated": "pass",
+                }
+            }
+        },
+        {
+            "dimensions": {
+                "grounding": {
+                    "reviewer_a": "pass",
+                    "reviewer_b": "pass",
+                    "judge": "pass",
+                    "adjudicated": "pass",
+                }
+            }
+        },
+    ]
+    result = _dimension_report(rows)["grounding"]
+    assert result["human_n"] == 1
+    assert result["judge_n"] == 2
+    assert result["human_disagreement_rate"] == 0.0
+    assert result["judge_vs_adjudicated_disagreement_rate"] == 0.5
