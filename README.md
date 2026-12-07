@@ -22,7 +22,7 @@ The platform compares multiple generation models on the same prompts, optionally
 | Backend | FastAPI + Uvicorn |
 | Database | Supabase PostgreSQL |
 | Generation providers | Groq and OpenRouter |
-| Default generation models | GPT-OSS 120B, GPT-OSS 20B, DeepSeek V4 Flash |
+| Default generation models | GPT-OSS 120B, GPT-OSS 20B, DeepSeek V4 Flash, Llama 3.3 70B Instruct |
 | Independent judge | Qwen 3.8 27B through Groq |
 | Rubric generation | Qwen 3.8 27B through Groq by default |
 | Charts and analysis | Plotly, Pandas |
@@ -866,8 +866,8 @@ The manual/specified-trigger `collect-calibration-traces.yml` workflow creates a
 2. The benchmark references are project-authored and are not independently validated gold labels.
 3. The lexical evaluator is a diagnostic only.
 4. The judge has not been empirically validated until enough genuinely independent human reviews and adjudications have been collected.
-5. General benchmark execution is synchronous. Provider latency increases with the number of cases, models, and optional judge calls.
-6. Catalog evaluation jobs use FastAPI in-process background tasks. They are persisted as jobs, but they are not backed by a durable distributed queue.
+5. General benchmark requests are submitted as persisted jobs and run in FastAPI background tasks. This avoids holding the Streamlit request open, but the worker is in-process rather than a durable external queue; a service restart can interrupt active work.
+6. Catalog evaluation jobs also use FastAPI in-process background tasks. They are persisted as jobs, but they are not backed by a durable distributed queue.
 7. The API limiter is per-process and in-memory; there is no multi-tenant user identity, reviewer authentication/role system, or distributed quota service.
 8. Estimated provider costs use a configured pricing snapshot and token usage. They are estimates, not provider billing records.
 9. The audit sampler is risk-aware rather than statistically random.
