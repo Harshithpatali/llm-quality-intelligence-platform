@@ -47,6 +47,8 @@ def test_review_items_are_blinded_and_never_contain_judge_labels():
     assert all("provider" not in row and "model" not in row for row in items)
     assert all("judge_decision" not in row and "judge_score" not in row for row in items)
     assert all(row["reviewer_a_decision"] is None for row in items)
+    assert all(row["dimension_names"] == ["grounding"] for row in items)
+    assert all(row["evidence_context"] == {"product_metadata": {}, "policy_context": {}} for row in items)
 
 
 def test_failed_traces_are_excluded_and_invalid_judge_data_rejected():
