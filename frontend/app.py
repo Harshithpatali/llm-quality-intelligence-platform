@@ -1,11 +1,22 @@
 import os
+import sys
 import time
+import json
+from pathlib import Path
+
 import requests
 import pandas as pd
-import json
 import streamlit as st
 import plotly.graph_objects as go
 import plotly.express as px
+
+# Streamlit Cloud may start the app with frontend/ as its working directory.
+# Add the repository root so the shared backend package can be imported reliably.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from backend.paired_comparison import paired_model_comparison
 
 st.set_page_config(page_title="LLM Quality Intelligence", page_icon="◈", layout="wide")
 
@@ -344,6 +355,41 @@ def gauge_score(value, title="Overall", height=260, color=None):
     fig.update_layout(height=height, margin=dict(l=14, r=14, t=30, b=6),
                       paper_bgcolor="rgba(0,0,0,0)", font=dict(family="Inter, sans-serif"))
     return fig
+
+def render_dimension_scorecard(dimensions):
+    """Render judge dimensions as readable scores and rationales, not raw JSON."""
+    if not isinstance(dimensions, dict) or not dimensions:
+        st.caption("No dimension-level judge assessment was returned.")
+        return
+
+    entries = [
+        (str(name).replace("_", " ").title(), value)
+        for name, value in dimensions.items()
+        if isinstance(value, dict)
+    ]
+    if not entries:
+        st.caption("No valid dimension-level judge assessment was returned.")
+        return
+
+    columns = st.columns(2)
+    for index, (name, item) in enumerate(entries):
+        with columns[index % 2]:
+            score = item.get("score")
+            st.markdown(f"**{name}**")
+            if isinstance(score, (int, float)) and not isinstance(score, bool):
+                bounded_score = max(0.0, min(float(score), 5.0))
+                st.metric("Dimension score", f"{bounded_score:g} / 5")
+                st.progress(bounded_score / 5.0)
+            else:
+                st.metric("Dimension score", "Not scored")
+            rationale = str(item.get("rationale") or "").strip()
+            if rationale:
+                st.caption("Judge rationale")
+                st.write(rationale)
+            else:
+                st.caption("No rationale supplied.")
+            st.divider()
+
 
 def radar_dimensions(dims, title="Dimension profile", height=340):
     if not dims:
@@ -1472,7 +1518,7 @@ elif page == "Overview":
                         f'{judge_result.get("overall_score")}/100',
                         judge_result.get("decision", "no decision"),
                     )
-                    st.json(judge_result.get("dimensions") or {})
+                    render_dimension_scorecard(judge_result.get("dimensions") or {})
                     if judge_result.get("critical_failure"):
                         st.error("The judge flagged a critical failure.")
                 elif judge_result.get("status") == "error":
@@ -1559,8 +1605,6 @@ elif page == "Compare evaluations":
                             key="paired_candidate_model",
                         )
                     try:
-                        from backend.paired_comparison import paired_model_comparison
-
                         paired = paired_model_comparison(
                             all_df.to_dict("records"),
                             baseline_model,
@@ -1780,7 +1824,7 @@ elif page == "Run evaluation":
                                         f'{judge_result.get("overall_score")}/100',
                                         judge_result.get("decision", "no decision"),
                                     )
-                                    st.json(judge_result.get("dimensions") or {})
+                                    render_dimension_scorecard(judge_result.get("dimensions") or {})
                                 elif include_judge:
                                     st.warning(
                                         "The judge did not return a valid score for this response: "
