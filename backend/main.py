@@ -720,6 +720,16 @@ def claim_review(review_id: str, req: ReviewClaimRequest):
 
 # --------------------------- Judge calibration data collection ---------------------------
 
+
+@app.get("/ops/calibration/candidates", dependencies=[Depends(require_api_key)])
+def calibration_candidates():
+    try:
+        return db.list_calibration_candidates()
+    except Exception as exc:
+        logger.exception("Could not list calibration candidates")
+        raise HTTPException(status_code=503, detail="Could not list calibration candidates") from exc
+
+
 @app.post("/ops/calibration/datasets", status_code=201, dependencies=protected())
 def create_judge_calibration_dataset(req: CalibrationDatasetRequest):
     try:
