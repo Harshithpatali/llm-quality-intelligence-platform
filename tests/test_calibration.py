@@ -97,3 +97,24 @@ def test_dimension_disagreement_rates_use_their_own_denominators():
     assert result["judge_n"] == 2
     assert result["human_disagreement_rate"] == 0.0
     assert result["judge_vs_adjudicated_disagreement_rate"] == 0.5
+
+
+def test_calibration_requires_minimum_support_for_all_three_classes():
+    rows = []
+    for i in range(12):
+        label = "fail" if i < 8 else "pass"
+        score = 0.1 if label == "fail" else 0.9
+        rows.append(_row(i, "validation", label, score))
+    with pytest.raises(ValueError, match="at least two adjudicated examples per class"):
+        calibrate_thresholds(rows)
+
+
+def test_calibration_requires_minimum_holdout_size():
+    rows = [
+        _row(i, "validation", "fail" if i < 4 else "review" if i < 8 else "pass",
+             0.1 if i < 4 else 0.5 if i < 8 else 0.9)
+        for i in range(12)
+    ]
+    rows.append(_row(20, "holdout", "pass", 0.9))
+    with pytest.raises(ValueError, match="12 validation and 6 untouched holdout"):
+        analyze_reliability(rows)
