@@ -1052,7 +1052,23 @@ def list_calibration_items(dataset_id: str, split: str | None = None) -> list[di
     )
     if split:
         query = query.eq("split", split)
-    return query.execute().data or []
+    rows = query.execute().data or []
+    for row in rows:
+        reviews = (
+            get_client().table("judge_calibration_reviews")
+            .select("review_id")
+            .eq("item_id", row["item_id"])
+            .execute().data or []
+        )
+        adjudication = (
+            get_client().table("judge_calibration_adjudications")
+            .select("item_id")
+            .eq("item_id", row["item_id"])
+            .limit(1).execute().data
+        )
+        row["review_count"] = len(reviews)
+        row["adjudicated"] = bool(adjudication)
+    return rows
 
 
 def submit_calibration_review(
