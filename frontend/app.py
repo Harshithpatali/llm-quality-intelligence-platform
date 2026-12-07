@@ -1738,6 +1738,16 @@ elif page == "Judge calibration":
                     st.json({"product_metadata": context["product_metadata"]})
                 if context.get("policy_context"):
                     st.json({"policy_context": context["policy_context"]})
+                if context.get("reference_answer"):
+                    with st.expander("Project-authored benchmark reference (not verified gold truth)"):
+                        st.write(context["reference_answer"])
+                if context.get("evaluation_criteria"):
+                    st.caption(
+                        "Evaluation criteria: "
+                        + ", ".join(context["evaluation_criteria"])
+                    )
+                if context.get("provenance"):
+                    st.caption(f'Source provenance: {context["provenance"]}')
                 st.markdown("**Model response (identity hidden)**")
                 st.write(selected_item["response"])
                 with st.form("calibration_review_form"):
