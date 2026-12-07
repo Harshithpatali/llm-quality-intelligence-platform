@@ -1,4 +1,5 @@
 import math
+import re
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -43,6 +44,23 @@ def _retry_after_seconds(value: str | None) -> float | None:
             return max(0.0, min((retry_at - datetime.now(timezone.utc)).total_seconds(), 30.0))
         except (TypeError, ValueError, OverflowError):
             return None
+
+
+def _retry_after_from_body(value: str | None) -> float | None:
+    """Extract provider retry guidance such as Groq's 'try again in 3.66s'."""
+    if not value:
+        return None
+    match = re.search(
+        r"(?:try again|retry)(?:\\s+in|\\s+after)\\s+(\\d+(?:\\.\\d+)?)\\s*(ms|msec|milliseconds?|s|sec|seconds?)\\b",
+        value,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    delay = float(match.group(1))
+    if match.group(2).lower().startswith("m"):
+        delay /= 1000.0
+    return max(0.0, min(delay, 30.0))
 
 
 def _request_url(provider: str) -> str:
@@ -92,6 +110,7 @@ def _post(
     response_format: dict[str, Any] | None = None,
     system_prompt: str | None = None,
     max_retries: int = 2,
+    rate_limit_retries: int = 5,
 ) -> dict[str, Any]:
     if not key:
         raise ProviderError("API key is not configured.", error_type="missing_api_key")
@@ -111,7 +130,8 @@ def _post(
     start = time.perf_counter()
     last_error: ProviderError | None = None
 
-    for attempt in range(max_retries + 1):
+    attempt = 0
+    while True:
         try:
             response = requests.post(url, headers=headers, json=payload, timeout=timeout)
         except requests.Timeout:
@@ -138,7 +158,10 @@ def _post(
                     error_type="rate_limited" if response.status_code == 429 else "provider_http_error",
                     retryable=response.status_code in RETRYABLE_STATUS_CODES,
                     status_code=response.status_code,
-                    retry_after=_retry_after_seconds(response.headers.get("Retry-After")),
+                    retry_after=(
+                        _retry_after_seconds(response.headers.get("Retry-After"))
+                        or _retry_after_from_body(response.text)
+                    ),
                 )
             else:
                 try:
@@ -170,12 +193,16 @@ def _post(
                         "attempts": attempt + 1,
                     }
 
-        if last_error is None or not last_error.retryable or attempt >= max_retries:
+        if last_error is None or not last_error.retryable:
+            break
+        retry_limit = rate_limit_retries if last_error.status_code == 429 else max_retries
+        if attempt >= retry_limit:
             break
         delay = last_error.retry_after
         if delay is None:
             delay = min(2 ** attempt, 8)
         time.sleep(delay)
+        attempt += 1
 
     assert last_error is not None
     raise last_error
