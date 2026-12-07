@@ -847,6 +847,13 @@ The manual `catalog-api-smoke.yml` workflow exercises the deployed product-searc
 
 The manual/specified-trigger `collect-calibration-traces.yml` workflow creates actual model responses, requests independent judge assessments, writes report exports, and uploads workflow artifacts. Its output is source material for later human review—not an automatically labelled human dataset.
 
+### Provider smoke evaluations
+
+The `provider-smoke.yml` GitHub Actions workflow runs three small live evaluations against the deployed API: a Groq control, an OpenRouter-only check, and a mixed-provider check. It retrieves the saved run records and reports per-model generation success/failure, judge coverage and scores, latency, estimated cost, response-count consistency, and paired comparisons where both models have valid judge scores.
+
+The workflow requires a GitHub Actions secret named `API_ACCESS_TOKEN` containing the same value configured on the Render API service. It intentionally fails before making model calls when that secret is missing; API authentication must not be bypassed to run smoke tests. The workflow writes ordinary benchmark runs only. It does not create calibration datasets, human annotations, calibration reviews, or adjudications.
+
+
 ---
 
 ## 18. Security and responsible evaluation
