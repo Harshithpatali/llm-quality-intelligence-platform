@@ -1467,15 +1467,56 @@ elif page == "Compare evaluations":
 # ─────────────────────────────────────────────────────────────────────────────
 elif page == "Run evaluation":
     st.subheader("Run a controlled evaluation")
-    st.markdown("<div class='panel'>The same selected test cases are sent to each configured model. Provider usage may incur charges.</div>", unsafe_allow_html=True)
-    if st.button("▶ Start evaluation", type="primary", disabled=not providers):
+    st.markdown("<div class='panel'>The same selected benchmark cases are sent to every configured generation model. Lexical overlap is a diagnostic only. Enable the independent judge for rubric-based assessment (additional provider calls, latency, and cost).</div>", unsafe_allow_html=True)
+    include_judge = st.checkbox(
+        "Run independent LLM judge",
+        value=False,
+        help="Uses a separate judge model. Limited to 10 benchmark cases per run to control cost and latency.",
+    )
+    judge_limit_exceeded = include_judge and limit > 10
+    if judge_limit_exceeded:
+        st.warning("Reduce the benchmark size to 10 cases or fewer before enabling the LLM judge.")
+    if st.button(
+        "▶ Start evaluation",
+        type="primary",
+        disabled=not providers or judge_limit_exceeded,
+    ):
         with st.spinner("Evaluating selected models…"):
             try:
-                data = api_post("/benchmark/run", {"providers": providers, "limit": limit})
-                st.success(f'Run completed · {data["cases"]} cases × {data["models"]} models')
+                data = api_post(
+                    "/benchmark/run",
+                    {
+                        "providers": providers,
+                        "limit": limit,
+                        "include_judge": include_judge,
+                    },
+                )
+                st.success(
+                    f'Run completed · {data["cases"]} cases × {data["models"]} models'
+                    + (f' · {data.get("judged_responses", 0)} judged' if include_judge else "")
+                )
                 df = frame_results(data.get("results", []))
-                st.dataframe(df[["case_id", "provider", "model", "status", "latency_ms", "heuristic_score"]], use_container_width=True, hide_index=True)
-                st.download_button("Download results", df.to_csv(index=False), "evaluation.csv", "text/csv")
+                columns = [
+                    "case_id", "category", "risk_level", "provider", "model",
+                    "status", "latency_ms", "heuristic_score",
+                ]
+                if include_judge:
+                    columns.extend(["rubric_score", "rubric_decision"])
+                st.dataframe(
+                    df[[column for column in columns if column in df.columns]],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+                st.download_button(
+                    "Download full evaluation results",
+                    df.to_csv(index=False),
+                    "evaluation.csv",
+                    "text/csv",
+                )
+                st.caption(
+                    "Judge scores are model-generated signals, not ground truth. "
+                    "Calibrate them against independent human labels before operational use."
+                )
             except requests.RequestException as e:
                 st.error(f"Evaluation failed: {e}")
 
