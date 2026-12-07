@@ -774,6 +774,23 @@ def calibration_review(item_id: str, req: CalibrationReviewRequest):
         raise HTTPException(status_code=503, detail="Could not submit calibration review") from exc
 
 
+
+@app.get("/ops/calibration/items/{item_id}/adjudication-context", dependencies=[Depends(require_api_key)])
+def calibration_adjudication_context(item_id: str):
+    try:
+        context = db.get_calibration_adjudication_context(item_id)
+        if not context:
+            raise HTTPException(status_code=404, detail="Calibration item not found.")
+        return context
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Could not retrieve calibration adjudication context")
+        raise HTTPException(status_code=503, detail="Could not retrieve adjudication context") from exc
+
+
 @app.post("/ops/calibration/items/{item_id}/adjudicate", status_code=201, dependencies=protected())
 def calibration_adjudication(item_id: str, req: CalibrationAdjudicationRequest):
     try:
