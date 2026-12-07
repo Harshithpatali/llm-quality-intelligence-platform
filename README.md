@@ -243,6 +243,10 @@ These scripts create schema objects; they do not repopulate the 5,826 catalog re
 
 The supplied catalog file is portfolio product metadata, not Amazon internal customer/support data. Automated rubric results are model-generated evaluation signals, not expert-validated ground truth. Human annotation is the final review layer. The API and Render Free deployment remain demo-oriented rather than production-grade multi-tenant infrastructure.
 
+## Paired model comparison
+
+The comparison dashboard can calculate candidate-minus-baseline differences on matched `(run, case)` observations. It reports paired wins/ties/losses, mean and median score differences, unmatched cases, and a deterministic percentile-bootstrap 95% interval for the paired mean. The comparison deliberately avoids p-values and does not claim statistical significance. The interval describes resampling uncertainty on the selected cases; it does not correct synthetic benchmark bias or prove production superiority. Use rubric scores for judge-enabled runs when available; lexical scores remain diagnostics only.
+
 ## Judge validation against human review
 
 An offline validation utility compares rubric-judge decisions with independently collected human labels. It reports a three-class confusion matrix, accuracy, balanced accuracy, per-class precision/recall/F1, macro-F1 over observed classes, Cohen's kappa, category breakdowns, and a deterministic percentile-bootstrap 95% interval for accuracy.
