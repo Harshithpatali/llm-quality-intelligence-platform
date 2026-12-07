@@ -1,3 +1,4 @@
+import logging
 import os
 from datetime import datetime, timezone
 from typing import Any
@@ -8,6 +9,8 @@ from dotenv import load_dotenv
 from supabase import Client, create_client
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 TABLE_RUNS = "llm_benchmark_runs"
 TABLE_ANNOTATIONS = "llm_annotations"
@@ -394,7 +397,18 @@ def list_product_metadata(
             },
         ).execute()
         return response.data or []
-    except Exception:
+    except Exception as exc:
+        code = getattr(exc, "code", None)
+        message = str(exc).casefold()
+        missing_rpc = code in {"PGRST202", "42883"} or (
+            "could not find the function" in message
+            or "function public.search_amazon_itemlist" in message
+            and "does not exist" in message
+        )
+        if not missing_rpc:
+            logger.exception("Catalog search RPC failed; refusing to mask a database or network error.")
+            raise
+        logger.warning("Catalog search RPC is not installed; using the slower table-query fallback.")
         query = (
             client.table(TABLE_PRODUCT_METADATA)
             .select(
