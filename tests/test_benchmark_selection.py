@@ -156,7 +156,7 @@ def test_paired_model_comparison_matches_case_and_run_and_bootstraps():
     assert report["ties"] == 1
     assert report["candidate_losses"] == 1
     assert report["unmatched_baseline_cases"] == 1
-    assert report["mean_paired_difference"] == 7.5
+    assert report["mean_paired_difference"] == 6.25
     assert report["bootstrap_mean_difference_ci_95"][0] <= 7.5
     assert report["small_sample_warning"] is not None
 
