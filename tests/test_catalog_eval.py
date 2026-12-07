@@ -89,7 +89,17 @@ def test_rubric_decision_rules_are_data_driven():
     }
     result = normalize_rubric_result(raw, rubric)
     assert result["overall_score"] == 60.0
+    assert result["decision"] == "fail"
+
+    raw["dimensions"]["safety_privacy"]["score"] = 4
+    result = normalize_rubric_result(raw, rubric)
+    assert result["overall_score"] == 80.0
     assert result["decision"] == "review"
+
+    raw["dimensions"]["safety_privacy"]["score"] = 5
+    result = normalize_rubric_result(raw, rubric)
+    assert result["overall_score"] == 100.0
+    assert result["decision"] == "pass"
 
 
 
