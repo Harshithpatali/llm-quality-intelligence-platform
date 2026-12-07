@@ -1,0 +1,322 @@
+name: Provider smoke evaluations
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/provider-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: provider-smoke-evaluations
+  cancel-in-progress: false
+
+jobs:
+  provider-smoke:
+    name: Run small saved evaluations against Render
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      API_BASE_URL: https://llm-quality-intelligence-platform.onrender.com
+      API_ACCESS_TOKEN: ${{ secrets.API_ACCESS_TOKEN }}
+      PYTHONPATH: .
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate protected API credential
+        shell: bash
+        run: |
+          if [ -z "$API_ACCESS_TOKEN" ]; then
+            echo "::error::Add the same API_ACCESS_TOKEN configured on Render as a GitHub Actions secret named API_ACCESS_TOKEN. The smoke test will not disable API authentication."
+            exit 1
+          fi
+
+      - name: Run three small evaluations and validate saved results
+        run: |
+          mkdir -p reports
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+          from collections import defaultdict
+          from pathlib import Path
+
+          sys.path.insert(0, os.getcwd())
+          from backend.paired_comparison import paired_model_comparison
+
+          BASE = os.environ["API_BASE_URL"].rstrip("/")
+          TOKEN = os.environ["API_ACCESS_TOKEN"].strip()
+          REPORT_PATH = Path("reports/provider_smoke_summary.json")
+          REPORT = {
+              "api_base_url": BASE,
+              "calibration_data_modified": False,
+              "human_labels_created": False,
+              "evaluations": [],
+              "overall_status": "running",
+          }
+          HEADERS = {
+              "Accept": "application/json",
+              "Content-Type": "application/json",
+              "X-API-Key": TOKEN,
+          }
+
+          def api_json(method, path, payload=None, retries=5):
+              body = None if payload is None else json.dumps(payload).encode("utf-8")
+              request = urllib.request.Request(
+                  BASE + path,
+                  data=body,
+                  headers=HEADERS,
+                  method=method,
+              )
+              last_error = None
+              for attempt in range(retries):
+                  try:
+                      with urllib.request.urlopen(request, timeout=35) as response:
+                          raw = response.read().decode("utf-8")
+                          return response.status, (json.loads(raw) if raw else {})
+                  except urllib.error.HTTPError as exc:
+                      error_body = exc.read().decode("utf-8", errors="replace")[:500]
+                      if exc.code in {502, 503, 504} and attempt < retries - 1:
+                          last_error = f"HTTP {exc.code}: {error_body}"
+                          time.sleep(min(5 * (attempt + 1), 20))
+                          continue
+                      raise RuntimeError(f"{method} {path} failed with HTTP {exc.code}: {error_body}") from exc
+                  except (urllib.error.URLError, TimeoutError) as exc:
+                      last_error = str(exc)
+                      if attempt < retries - 1:
+                          time.sleep(min(5 * (attempt + 1), 20))
+                          continue
+                      break
+              raise RuntimeError(f"{method} {path} failed after retries: {last_error}")
+
+          def summarize_results(results, judge_enabled):
+              grouped = defaultdict(list)
+              for row in results:
+                  grouped[(row.get("provider"), row.get("model"))].append(row)
+
+              models = []
+              for (provider, model), rows in sorted(grouped.items()):
+                  successful = [row for row in rows if row.get("status") == "success"]
+                  failed = [row for row in rows if row.get("status") != "success"]
+                  latencies = [
+                      float(row["latency_ms"])
+                      for row in successful
+                      if isinstance(row.get("latency_ms"), (int, float)) and row["latency_ms"] > 0
+                  ]
+                  judged = [
+                      row for row in successful
+                      if isinstance(row.get("rubric_evaluation"), dict)
+                      and isinstance(row["rubric_evaluation"].get("overall_score"), (int, float))
+                  ]
+                  scores = [float(row["rubric_evaluation"]["overall_score"]) for row in judged]
+                  decisions = [
+                      row["rubric_evaluation"].get("decision")
+                      for row in judged
+                  ]
+                  costs = [
+                      float(row["estimated_cost_usd"])
+                      for row in successful
+                      if isinstance(row.get("estimated_cost_usd"), (int, float))
+                  ]
+                  models.append({
+                      "provider": provider,
+                      "model": model,
+                      "attempts": len(rows),
+                      "successes": len(successful),
+                      "failures": len(failed),
+                      "failure_types": sorted({
+                          str(row.get("error_type") or "unknown")
+                          for row in failed
+                      }),
+                      "mean_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else None,
+                      "judge_scored": len(judged),
+                      "judge_coverage_pct": round(100 * len(judged) / len(successful), 1) if successful else 0,
+                      "mean_judge_score": round(sum(scores) / len(scores), 2) if scores else None,
+                      "min_judge_score": min(scores) if scores else None,
+                      "max_judge_score": max(scores) if scores else None,
+                      "pass": decisions.count("pass"),
+                      "review": decisions.count("review"),
+                      "fail": decisions.count("fail"),
+                      "estimated_cost_usd": round(sum(costs), 8) if costs else None,
+                  })
+              return models
+
+          def launch_evaluation(name, providers, limit, include_judge):
+              status, created = api_json(
+                  "POST",
+                  "/benchmark/run",
+                  {
+                      "providers": providers,
+                      "limit": limit,
+                      "categories": [],
+                      "include_judge": include_judge,
+                  },
+              )
+              if status != 202 or not created.get("job_id"):
+                  raise RuntimeError(f"{name}: expected HTTP 202 and a job_id; received HTTP {status}.")
+
+              job_id = created["job_id"]
+              job = None
+              for _ in range(180):
+                  _, job = api_json("GET", f"/evaluation-jobs/{job_id}")
+                  if job.get("status") in {"completed", "failed"}:
+                      break
+                  time.sleep(4)
+              else:
+                  raise RuntimeError(f"{name}: job {job_id} did not finish within 12 minutes.")
+
+              entry = {
+                  "name": name,
+                  "providers_requested": providers,
+                  "cases_requested": limit,
+                  "judge_enabled": include_judge,
+                  "job_id": job_id,
+                  "job_status": job.get("status"),
+              }
+              if job.get("status") != "completed":
+                  entry["error"] = job.get("error_message") or "Job failed without an error message."
+                  REPORT["evaluations"].append(entry)
+                  return entry
+
+              run_id = (job.get("result") or {}).get("run_id")
+              if not run_id:
+                  entry["error"] = "Completed job did not provide a saved run_id."
+                  REPORT["evaluations"].append(entry)
+                  return entry
+
+              _, saved_run = api_json("GET", f"/runs/{run_id}")
+              results = saved_run.get("results") or []
+              expected_rows = len(results)
+              entry.update({
+                  "run_id": run_id,
+                  "saved_result_rows": expected_rows,
+                  "dataset_id": (saved_run.get("config") or {}).get("dataset_id"),
+                  "dataset_version": (saved_run.get("config") or {}).get("dataset_version"),
+                  "models": summarize_results(results, include_judge),
+                  "generation_successes": sum(1 for row in results if row.get("status") == "success"),
+                  "generation_failures": sum(1 for row in results if row.get("status") != "success"),
+                  "judge_scored": sum(
+                      1 for row in results
+                      if isinstance(row.get("rubric_evaluation"), dict)
+                      and isinstance(row["rubric_evaluation"].get("overall_score"), (int, float))
+                  ),
+              })
+
+              # Ensure the API job and persisted run agree about the saved record.
+              summary = job.get("result") or {}
+              if summary.get("cases") != limit:
+                  entry.setdefault("consistency_checks", []).append(
+                      f"Requested {limit} cases but job summary reports {summary.get('cases')}."
+                  )
+              if len(results) != limit * summary.get("models", 0):
+                  entry.setdefault("consistency_checks", []).append(
+                      "Persisted response count differs from cases × configured models."
+                  )
+
+              # Compare the two model choices within each provider when judge scores exist.
+              comparisons = []
+              identities = sorted({
+                  f'{row.get("provider")}/{row.get("model")}'
+                  for row in results
+                  if row.get("status") == "success"
+                  and isinstance(row.get("rubric_evaluation"), dict)
+                  and isinstance(row["rubric_evaluation"].get("overall_score"), (int, float))
+              })
+              by_provider = defaultdict(list)
+              for identity in identities:
+                  provider, model = identity.split("/", 1)
+                  by_provider[provider].append(identity)
+              for provider, pair in by_provider.items():
+                  if len(pair) >= 2:
+                      try:
+                          comparison = paired_model_comparison(
+                              results,
+                              pair[0],
+                              pair[1],
+                              metric="rubric_score",
+                          )
+                          comparisons.append({
+                              "provider": provider,
+                              "baseline": pair[0],
+                              "candidate": pair[1],
+                              "matched_pairs": comparison["matched_pairs"],
+                              "mean_paired_difference": comparison["mean_paired_difference"],
+                              "wins_ties_losses": [
+                                  comparison["candidate_wins"],
+                                  comparison["ties"],
+                                  comparison["candidate_losses"],
+                              ],
+                              "small_sample_warning": comparison.get("small_sample_warning"),
+                          })
+                      except ValueError as exc:
+                          comparisons.append({"provider": provider, "comparison_error": str(exc)})
+              entry["paired_comparisons"] = comparisons
+              REPORT["evaluations"].append(entry)
+              print(json.dumps(entry, indent=2))
+              REPORT_PATH.write_text(json.dumps(REPORT, indent=2), encoding="utf-8")
+              return entry
+
+          # A small judge-enabled Groq control run checks generation, judge scoring,
+          # latency, persisted responses, and paired model comparison.
+          launch_evaluation("groq_control", ["groq"], 2, True)
+
+          # This run checks every model currently configured for OpenRouter.
+          launch_evaluation("openrouter_only", ["openrouter"], 2, True)
+
+          # A final mixed-provider run checks the integrated comparison path.
+          launch_evaluation("mixed_provider", ["groq", "openrouter"], 1, True)
+
+          errors = []
+          if len(REPORT["evaluations"]) != 3:
+              errors.append("Not all three evaluation runs produced report entries.")
+
+          for run in REPORT["evaluations"]:
+              if run.get("job_status") != "completed":
+                  errors.append(f'{run.get("name")}: evaluation job did not complete.')
+                  continue
+              if run.get("generation_failures", 0):
+                  failed_models = [
+                      f'{m["provider"]}/{m["model"]}: {m["failure_types"]}'
+                      for m in run.get("models", []) if m.get("failures", 0)
+                  ]
+                  errors.append(f'{run.get("name")}: generation failures: {failed_models}')
+              if run.get("consistency_checks"):
+                  errors.extend(f'{run.get("name")}: {check}' for check in run["consistency_checks"])
+
+          judge_enabled_runs = [
+              run for run in REPORT["evaluations"] if run.get("judge_enabled")
+          ]
+          for run in judge_enabled_runs:
+              if run.get("generation_successes", 0) and run.get("judge_scored", 0) == 0:
+                  errors.append(f'{run.get("name")}: no successful responses received a judge score.')
+
+          REPORT["errors"] = errors
+          REPORT["overall_status"] = "passed" if not errors else "failed"
+          REPORT_PATH.write_text(json.dumps(REPORT, indent=2), encoding="utf-8")
+          print("\nPROVIDER SMOKE SUMMARY")
+          print(json.dumps(REPORT, indent=2))
+          if errors:
+              raise SystemExit("Provider smoke evaluations failed. See the report and persisted run IDs above.")
+          PY
+
+      - name: Upload provider smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-smoke-report-${{ github.run_number }}
+          path: reports/provider_smoke_summary.json
+          if-no-files-found: warn
+          retention-days: 30
