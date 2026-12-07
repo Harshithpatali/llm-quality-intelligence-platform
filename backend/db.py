@@ -41,6 +41,7 @@ from .supabase_db import (
     submit_calibration_review,
     adjudicate_calibration_item,
     export_calibration_dataset,
+    freeze_calibration_dataset,
 )
 
 __all__ = [
@@ -86,4 +87,5 @@ __all__ = [
     "submit_calibration_review",
     "adjudicate_calibration_item",
     "export_calibration_dataset",
+    "freeze_calibration_dataset",
 ]
