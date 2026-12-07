@@ -1426,6 +1426,93 @@ elif page == "Compare evaluations":
             m2.metric("Successful responses", len(good))
             m3.metric("Mean diagnostic score", f'{good.heuristic_score.mean():.1f}/100' if not good.empty else "—")
 
+            st.markdown("### Paired model comparison")
+            if not good.empty:
+                good = good.copy()
+                good["model_identity"] = good.apply(
+                    lambda row: f'{row.get("provider", "")}/{row.get("model", "")}',
+                    axis=1,
+                )
+                model_options = sorted(good["model_identity"].dropna().unique().tolist())
+                metric_options = []
+                if "rubric_score" in good and good["rubric_score"].notna().any():
+                    metric_options.append("rubric_score")
+                if "heuristic_score" in good and good["heuristic_score"].notna().any():
+                    metric_options.append("heuristic_score")
+
+                if len(model_options) >= 2 and metric_options:
+                    selected_metric = st.selectbox(
+                        "Paired quality metric",
+                        metric_options,
+                        format_func=lambda value: (
+                            "Independent rubric judge score" if value == "rubric_score"
+                            else "Lexical diagnostic score (not semantic quality)"
+                        ),
+                    )
+                    left, right = st.columns(2)
+                    with left:
+                        baseline_model = st.selectbox(
+                            "Baseline model",
+                            model_options,
+                            index=0,
+                            key="paired_baseline_model",
+                        )
+                    candidate_options = [x for x in model_options if x != baseline_model]
+                    with right:
+                        candidate_model = st.selectbox(
+                            "Candidate model",
+                            candidate_options,
+                            index=0,
+                            key="paired_candidate_model",
+                        )
+                    try:
+                        from backend.paired_comparison import paired_model_comparison
+
+                        paired = paired_model_comparison(
+                            all_df.to_dict("records"),
+                            baseline_model,
+                            candidate_model,
+                            metric=selected_metric,
+                        )
+                        p1, p2, p3, p4 = st.columns(4)
+                        p1.metric("Matched pairs", paired["matched_pairs"])
+                        p2.metric(
+                            "Mean paired difference",
+                            f'{paired["mean_paired_difference"]:+.2f}',
+                        )
+                        p3.metric(
+                            "95% bootstrap CI",
+                            f'{paired["bootstrap_mean_difference_ci_95"][0]:+.2f} to '
+                            f'{paired["bootstrap_mean_difference_ci_95"][1]:+.2f}',
+                        )
+                        p4.metric(
+                            "Candidate wins / ties / losses",
+                            f'{paired["candidate_wins"]} / {paired["ties"]} / '
+                            f'{paired["candidate_losses"]}',
+                        )
+                        st.caption(paired["interpretation"])
+                        if paired.get("small_sample_warning"):
+                            st.warning(paired["small_sample_warning"])
+                        paired_frame = pd.DataFrame(paired["case_differences"])
+                        st.dataframe(
+                            paired_frame,
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+                        st.download_button(
+                            "Download paired comparison",
+                            paired_frame.to_csv(index=False),
+                            "paired_model_comparison.csv",
+                            "text/csv",
+                        )
+                    except ValueError as exc:
+                        st.info(str(exc))
+                else:
+                    st.info(
+                        "Select runs with at least two models and comparable quality scores. "
+                        "Judge scores appear only for runs with independent-judge mode enabled."
+                    )
+
             st.markdown("### Model score comparison")
             if not good.empty:
                 pivot = good.groupby(["evaluation_id", "model"])["heuristic_score"].mean().unstack(0).reset_index()
