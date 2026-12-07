@@ -1637,7 +1637,15 @@ elif page == "Judge calibration":
             format_func=lambda value: candidate_labels[value],
             key="calibration_trace_selection",
         )
+        selected_group_count = len({
+            row["case_id"] for row in candidates
+            if row["trace_id"] in selected_traces
+        })
+        st.caption(
+            f"{selected_group_count} distinct prompt groups selected; at least 18 are required."
+        )
     else:
+        selected_group_count = 0
         selected_traces = []
         st.info("No successful judge-scored traces are available yet. Run judge-enabled evaluations first.")
 
@@ -1645,7 +1653,7 @@ elif page == "Judge calibration":
         dataset_name = st.text_input("Dataset name", value="product-support-judge-calibration")
         validation_fraction = st.slider("Validation share", 0.5, 0.9, 0.7, 0.05)
         split_seed = st.number_input("Deterministic split seed", min_value=1, max_value=2_147_483_647, value=2026)
-        if st.button("Create blinded dataset", type="primary", disabled=len(selected_traces) < 2):
+        if st.button("Create blinded dataset", type="primary", disabled=selected_group_count < 18):
             try:
                 created = api_post(
                     "/ops/calibration/datasets",
