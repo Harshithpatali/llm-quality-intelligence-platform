@@ -1,3 +1,4 @@
+import hmac
 import logging
 import os
 import time
@@ -78,7 +79,7 @@ def require_api_key(
     if not supplied and authorization and authorization.lower().startswith("bearer "):
         supplied = authorization.split(" ", 1)[1].strip()
 
-    if supplied != API_ACCESS_TOKEN:
+    if not hmac.compare_digest(supplied, API_ACCESS_TOKEN):
         raise HTTPException(status_code=401, detail="Invalid or missing API access token.")
 
 
