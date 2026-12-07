@@ -1,3 +1,4 @@
+import math
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -58,15 +59,28 @@ def estimate_cost_usd(
     prompt_tokens: int | None,
     completion_tokens: int | None,
 ) -> float | None:
-    if prompt_tokens is None and completion_tokens is None:
+    """Return an estimate only when both usage counters are known and valid."""
+    if prompt_tokens is None or completion_tokens is None:
         return None
+    try:
+        prompt_count = float(prompt_tokens)
+        completion_count = float(completion_tokens)
+    except (TypeError, ValueError):
+        return None
+    if (
+        not math.isfinite(prompt_count)
+        or not math.isfinite(completion_count)
+        or prompt_count < 0
+        or completion_count < 0
+    ):
+        return None
+
     pricing = config.MODEL_PRICING_USD_PER_MILLION.get(f"{provider}/{model}")
     if not isinstance(pricing, dict):
         return None
-    input_cost = float(pricing.get("input", 0)) * float(prompt_tokens or 0) / 1_000_000
-    output_cost = float(pricing.get("output", 0)) * float(completion_tokens or 0) / 1_000_000
+    input_cost = float(pricing.get("input", 0)) * prompt_count / 1_000_000
+    output_cost = float(pricing.get("output", 0)) * completion_count / 1_000_000
     return round(input_cost + output_cost, 8)
-
 
 def _post(
     url: str,
@@ -76,14 +90,19 @@ def _post(
     *,
     timeout: int = 60,
     response_format: dict[str, Any] | None = None,
+    system_prompt: str | None = None,
     max_retries: int = 2,
 ) -> dict[str, Any]:
     if not key:
         raise ProviderError("API key is not configured.", error_type="missing_api_key")
 
+    messages = []
+    if system_prompt and system_prompt.strip():
+        messages.append({"role": "system", "content": system_prompt.strip()})
+    messages.append({"role": "user", "content": prompt})
     payload: dict[str, Any] = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": messages,
         "temperature": 0.0,
     }
     if response_format is not None:
@@ -125,7 +144,10 @@ def _post(
                 try:
                     data = response.json()
                     message = data["choices"][0]["message"]
-                    text = message.get("content") or ""
+                    content = message.get("content")
+                    if not isinstance(content, str) or not content.strip():
+                        raise ValueError("Provider returned empty or non-text content.")
+                    text = content
                 except (ValueError, KeyError, IndexError, TypeError) as exc:
                     last_error = ProviderError(
                         f"Unexpected provider response: {exc}",
@@ -165,12 +187,13 @@ def call_provider(
     prompt: str,
     *,
     response_format: dict[str, Any] | None = None,
+    system_prompt: str | None = None,
     timeout: int = 60,
 ) -> dict[str, Any]:
     key = config.GROQ_API_KEY if provider == "groq" else config.OPENROUTER_API_KEY
     result = _post(
         _request_url(provider), key, model, prompt,
-        response_format=response_format, timeout=timeout,
+        response_format=response_format, system_prompt=system_prompt, timeout=timeout,
     )
     result["estimated_cost_usd"] = estimate_cost_usd(
         provider, model, result.get("prompt_tokens"), result.get("completion_tokens")
