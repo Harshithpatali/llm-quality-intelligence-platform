@@ -63,3 +63,30 @@ def test_failed_traces_are_excluded_and_invalid_judge_data_rejected():
 def test_split_requires_two_distinct_prompt_groups():
     with pytest.raises(ValueError, match="18 distinct"):
         build_calibration_items([_trace(f"t{i}", "same") for i in range(1, 20)])
+
+
+def test_calibration_items_preserve_reference_packet_for_later_human_review():
+    traces = [
+        {
+            **_trace(f"reference-{i}", f"case-{i}"),
+            "group_id": f"family-{i}",
+            "evaluation_context": {
+                "reference_answer": "The supplied facts support this answer.",
+                "evaluation_criteria": ["correctness", "groundedness"],
+                "provenance": "project_authored_synthetic",
+            },
+        }
+        for i in range(1, 19)
+    ]
+    rows = build_calibration_items(traces, seed=19)
+    assert all(row["group_id"].startswith("family-") for row in rows)
+    assert all(
+        row["evidence_context"]["reference_answer"]
+        == "The supplied facts support this answer."
+        for row in rows
+    )
+    assert all(
+        row["evidence_context"]["provenance"] == "project_authored_synthetic"
+        for row in rows
+    )
+    assert all("judge_decision" not in row for row in rows)
