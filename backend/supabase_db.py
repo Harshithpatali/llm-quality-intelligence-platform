@@ -1307,3 +1307,13 @@ def get_calibration_adjudication_context(item_id: str) -> dict[str, Any] | None:
     if len(reviews) != 2:
         raise ValueError("Adjudication context is available only after two independent reviews.")
     return {"item": item[0], "independent_reviews": reviews}
+
+
+def get_calibration_dataset(dataset_id: str) -> dict[str, Any] | None:
+    response = (
+        get_client().table("judge_calibration_datasets")
+        .select("*")
+        .eq("dataset_id", dataset_id)
+        .limit(1).execute()
+    )
+    return response.data[0] if response.data else None
