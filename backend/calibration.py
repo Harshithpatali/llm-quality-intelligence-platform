@@ -212,6 +212,13 @@ def analyze_reliability(records: Iterable[dict]) -> dict:
         raise ValueError(
             "At least 12 validation and 6 untouched holdout rows are required."
         )
+    holdout_labels = [parsed[str(r["trace_id"])][2] for r in holdout]
+    holdout_class_counts = {label: holdout_labels.count(label) for label in LABELS}
+    if any(count < 1 for count in holdout_class_counts.values()):
+        raise ValueError(
+            "Holdout data must contain at least one adjudicated example per class: "
+            + ", ".join(f"{label}={count}" for label, count in holdout_class_counts.items())
+        )
     thresholds = calibrate_thresholds(validation)
     low, high = thresholds["fail_below"], thresholds["pass_at_or_above"]
 
