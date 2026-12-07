@@ -1717,6 +1717,12 @@ elif page == "Judge calibration":
                 selected_item = next(row for row in reviewable if row["item_id"] == selected_item_id)
                 st.markdown("**Task / prompt**")
                 st.write(selected_item["prompt"])
+                st.markdown("**Evidence context supplied to the judge**")
+                context = selected_item.get("evidence_context") or {}
+                if context.get("product_metadata"):
+                    st.json({"product_metadata": context["product_metadata"]})
+                if context.get("policy_context"):
+                    st.json({"policy_context": context["policy_context"]})
                 st.markdown("**Model response (identity hidden)**")
                 st.write(selected_item["response"])
                 with st.form("calibration_review_form"):
@@ -1724,6 +1730,13 @@ elif page == "Judge calibration":
                     decision = st.selectbox("Human decision", ["pass", "review", "fail"])
                     evidence = st.text_area("Evidence and rationale", min_chars=8, max_chars=4000)
                     confidence = st.slider("Confidence", 1, 5, 4)
+                    dimension_labels = {}
+                    for dimension in selected_item.get("dimension_names", []):
+                        dimension_labels[dimension] = st.selectbox(
+                            f"{dimension.replace('_', ' ').title()} decision",
+                            ["pass", "review", "fail"],
+                            key=f"review_{selected_item_id}_{dimension}",
+                        )
                     submitted = st.form_submit_button("Submit independent label")
                 if submitted:
                     try:
@@ -1732,7 +1745,7 @@ elif page == "Judge calibration":
                             {
                                 "reviewer_id": reviewer_id,
                                 "decision": decision,
-                                "dimension_labels": {},
+                                "dimension_labels": dimension_labels,
                                 "evidence": evidence,
                                 "confidence": confidence,
                             },
@@ -1759,11 +1772,22 @@ elif page == "Judge calibration":
                 )
                 adjudication_item = next(row for row in adjudicable if row["item_id"] == adjudication_id)
                 st.write(adjudication_item["prompt"])
+                st.markdown("**Evidence context**")
+                adjudication_context = adjudication_item.get("evidence_context") or {}
+                if adjudication_context:
+                    st.json(adjudication_context)
                 st.write(adjudication_item["response"])
                 with st.form("calibration_adjudication_form"):
                     adjudicator_id = st.text_input("Adjudicator ID")
                     final_decision = st.selectbox("Adjudicated decision", ["pass", "review", "fail"])
                     adjudication_evidence = st.text_area("Adjudication rationale", min_chars=8, max_chars=4000)
+                    adjudicated_dimensions = {}
+                    for dimension in adjudication_item.get("dimension_names", []):
+                        adjudicated_dimensions[dimension] = st.selectbox(
+                            f"Final {dimension.replace('_', ' ').title()} decision",
+                            ["pass", "review", "fail"],
+                            key=f"adjudicate_{adjudication_id}_{dimension}",
+                        )
                     adjudicate = st.form_submit_button("Save adjudication")
                 if adjudicate:
                     try:
@@ -1772,7 +1796,7 @@ elif page == "Judge calibration":
                             {
                                 "adjudicator_id": adjudicator_id,
                                 "decision": final_decision,
-                                "dimension_labels": {},
+                                "dimension_labels": adjudicated_dimensions,
                                 "evidence": adjudication_evidence,
                             },
                             timeout=30,
