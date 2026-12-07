@@ -7,8 +7,9 @@ class RunRequest(BaseModel):
     providers: list[Literal["groq", "openrouter"]] = Field(
         default_factory=lambda: ["groq", "openrouter"]
     )
-    limit: int = Field(default=20, ge=1, le=300)
+    limit: int = Field(default=20, ge=1, le=60)
     categories: list[str] = Field(default_factory=list)
+    include_judge: bool = False
 
 
 class AnnotationRequest(BaseModel):
