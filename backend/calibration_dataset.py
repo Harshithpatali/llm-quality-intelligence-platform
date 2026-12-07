@@ -46,7 +46,8 @@ def build_calibration_items(
         raise ValueError("At least one evaluation trace is required.")
 
     seen_trace_ids: set[str] = set()
-    groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    group_categories: dict[str, str] = {}
     prepared = []
 
     for trace in traces:
@@ -86,7 +87,12 @@ def build_calibration_items(
         if not row["prompt"].strip() or not row["response"].strip():
             raise ValueError(f"Trace {trace_id} must contain prompt and response text.")
         prepared.append(row)
-        groups[(category, group_id)].append(row)
+        existing_category = group_categories.setdefault(group_id, category)
+        if existing_category != category:
+            raise ValueError(
+                f"Prompt group {group_id!r} appears in multiple categories; resolve its category before splitting."
+            )
+        groups[group_id].append(row)
 
     if len(prepared) < 2:
         raise ValueError("At least two successful, judge-scored traces are required.")
@@ -94,29 +100,43 @@ def build_calibration_items(
         raise ValueError("At least two distinct prompt-family groups are required.")
 
     assignments = {
-        key: (
+        group_id: (
             "validation"
-            if _stable_bucket(seed, key[0], key[1]) < validation_fraction
+            if _stable_bucket(seed, group_categories[group_id], group_id) < validation_fraction
             else "holdout"
         )
-        for key in groups
+        for group_id in groups
     }
 
     # A category with two or more groups must appear in both splits. If the
     # stable hash happens to place all groups on one side, move one deterministically.
-    by_category: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for key in groups:
-        by_category[key[0]].append(key)
-    for category, keys in by_category.items():
-        if len(keys) < 2:
+    by_category: dict[str, list[str]] = defaultdict(list)
+    for group_id, category in group_categories.items():
+        by_category[category].append(group_id)
+    for category, group_ids in by_category.items():
+        if len(group_ids) < 2:
             continue
-        sides = {assignments[key] for key in keys}
+        sides = {assignments[group_id] for group_id in group_ids}
         if len(sides) == 1:
-            ordered = sorted(keys, key=lambda key: _stable_bucket(seed + 1, key[0], key[1]))
-            assignments[ordered[-1]] = "holdout" if assignments[ordered[0]] == "validation" else "validation"
+            ordered = sorted(
+                group_ids,
+                key=lambda group_id: _stable_bucket(seed + 1, category, group_id),
+            )
+            assignments[ordered[-1]] = (
+                "holdout" if assignments[ordered[0]] == "validation" else "validation"
+            )
 
-    for key, rows in groups.items():
-        split = assignments[key]
+    if len(set(assignments.values())) == 1:
+        ordered = sorted(
+            groups,
+            key=lambda group_id: _stable_bucket(seed + 2, group_categories[group_id], group_id),
+        )
+        assignments[ordered[-1]] = (
+            "holdout" if assignments[ordered[0]] == "validation" else "validation"
+        )
+
+    for group_id, rows in groups.items():
+        split = assignments[group_id]
         for row in rows:
             row["split"] = split
             # Never expose model/provider identity to blind reviewers.
