@@ -25,7 +25,7 @@ def test_split_is_deterministic_and_prompt_groups_never_leak():
     traces = [
         _trace("t1", "case-1"),
         _trace("t2", "case-1"),
-        *[_trace(f"t{i}", f"case-{i}") for i in range(2, 20)],
+        *[_trace(f"t{i}", f"case-{i}") for i in range(3, 21)],
     ]
     first = build_calibration_items(traces, seed=11)
     second = build_calibration_items(traces, seed=11)
