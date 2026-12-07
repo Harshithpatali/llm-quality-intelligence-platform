@@ -1138,6 +1138,8 @@ def export_calibration_dataset(dataset_id: str) -> list[dict[str, Any]]:
     )
     if not dataset:
         raise KeyError("Calibration dataset not found.")
+    if dataset[0]["status"] != "frozen":
+        raise ValueError("Freeze the dataset after double review and adjudication before export.")
     items = (
         client.table("judge_calibration_items")
         .select("*")
@@ -1182,3 +1184,50 @@ def export_calibration_dataset(dataset_id: str) -> list[dict[str, Any]]:
             "dimensions": dimensions,
         })
     return output
+
+
+def freeze_calibration_dataset(dataset_id: str) -> dict[str, Any]:
+    client = get_client()
+    dataset = (
+        client.table("judge_calibration_datasets")
+        .select("*")
+        .eq("dataset_id", dataset_id)
+        .limit(1).execute().data
+    )
+    if not dataset:
+        raise KeyError("Calibration dataset not found.")
+    if dataset[0]["status"] != "collecting":
+        raise ValueError("Calibration dataset is already frozen or closed.")
+    items = (
+        client.table("judge_calibration_items")
+        .select("item_id")
+        .eq("dataset_id", dataset_id)
+        .execute().data or []
+    )
+    for item in items:
+        reviews = (
+            client.table("judge_calibration_reviews")
+            .select("review_id")
+            .eq("item_id", item["item_id"])
+            .execute().data or []
+        )
+        adjudication = (
+            client.table("judge_calibration_adjudications")
+            .select("item_id")
+            .eq("item_id", item["item_id"])
+            .limit(1).execute().data
+        )
+        if len(reviews) != 2 or not adjudication:
+            raise ValueError(
+                f"Cannot freeze: item {item['item_id']} needs two independent reviews and an adjudication."
+            )
+    result = (
+        client.table("judge_calibration_datasets")
+        .update({"status": "frozen", "frozen_at": datetime.now(timezone.utc).isoformat()})
+        .eq("dataset_id", dataset_id)
+        .eq("status", "collecting")
+        .execute().data
+    )
+    if not result:
+        raise ValueError("Dataset status changed before freeze; reload and retry.")
+    return result[0]
