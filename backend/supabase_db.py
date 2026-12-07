@@ -1281,3 +1281,25 @@ def list_calibration_candidates() -> list[dict[str, Any]]:
             "created_at": trace.get("created_at"),
         })
     return candidates
+
+
+def get_calibration_adjudication_context(item_id: str) -> dict[str, Any] | None:
+    client = get_client()
+    item = (
+        client.table("judge_calibration_items")
+        .select("item_id,case_id,group_id,category,split,prompt,response,evidence_context,dimension_names")
+        .eq("item_id", item_id)
+        .limit(1).execute().data
+    )
+    if not item:
+        return None
+    reviews = (
+        client.table("judge_calibration_reviews")
+        .select("reviewer_id,decision,dimension_labels,evidence,confidence,created_at")
+        .eq("item_id", item_id)
+        .order("created_at")
+        .execute().data or []
+    )
+    if len(reviews) != 2:
+        raise ValueError("Adjudication context is available only after two independent reviews.")
+    return {"item": item[0], "independent_reviews": reviews}
