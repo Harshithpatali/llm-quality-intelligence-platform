@@ -62,9 +62,17 @@ jobs:
           print(f"Validated {count:,} JSONL records; composite keys are unique.")
           PY
 
+      - name: Check Supabase secrets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          test -n "$SUPABASE_URL" || (echo "::error::SUPABASE_URL secret is missing or empty"; exit 1)
+          test -n "$SUPABASE_SECRET_KEY" || (echo "::error::Add SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) under Settings > Secrets and variables > Actions"; exit 1)
+
       - name: Upsert catalog records
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           python scripts/load_amazon_itemlist.py data/final_clean_amazon.jsonl --batch-size "${{ inputs.batch_size }}"
