@@ -101,8 +101,11 @@ def build_calibration_items(
 
     if len(prepared) < 2:
         raise ValueError("At least two successful, judge-scored traces are required.")
-    if len(groups) < 2:
-        raise ValueError("At least two distinct prompt-family groups are required.")
+    if len(groups) < 18:
+        raise ValueError(
+            "At least 18 distinct prompt-family groups are required to target "
+            "12 validation and 6 holdout examples."
+        )
 
     assignments = {
         group_id: (
@@ -138,6 +141,14 @@ def build_calibration_items(
         )
         assignments[ordered[-1]] = (
             "holdout" if assignments[ordered[0]] == "validation" else "validation"
+        )
+
+    validation_rows = sum(len(rows) for group_id, rows in groups.items() if assignments[group_id] == "validation")
+    holdout_rows = sum(len(rows) for group_id, rows in groups.items() if assignments[group_id] == "holdout")
+    if validation_rows < 12 or holdout_rows < 6:
+        raise ValueError(
+            f"Split produced {validation_rows} validation and {holdout_rows} holdout rows; "
+            "at least 12 validation and 6 holdout rows are required. Add more prompt families."
         )
 
     for group_id, rows in groups.items():
