@@ -986,10 +986,18 @@ def create_calibration_dataset(
         seed=seed,
     )
     dataset_id = str(uuid4())
+    latest_version = (
+        client.table("judge_calibration_datasets")
+        .select("version")
+        .eq("dataset_name", dataset_name)
+        .order("version", desc=True)
+        .limit(1).execute().data
+    )
+    next_version = int(latest_version[0]["version"]) + 1 if latest_version else 1
     dataset = client.table("judge_calibration_datasets").insert({
         "dataset_id": dataset_id,
         "dataset_name": dataset_name,
-        "version": 1,
+        "version": next_version,
         "split_seed": seed,
         "validation_fraction": validation_fraction,
         "status": "collecting",
@@ -1231,3 +1239,27 @@ def freeze_calibration_dataset(dataset_id: str) -> dict[str, Any]:
     if not result:
         raise ValueError("Dataset status changed before freeze; reload and retry.")
     return result[0]
+
+
+def list_calibration_candidates() -> list[dict[str, Any]]:
+    """List successful judge-scored traces eligible for a new calibration set."""
+    candidates = []
+    for trace in list_evaluation_traces():
+        evaluation = trace.get("automated_evaluation")
+        if (
+            trace.get("status") != "success"
+            or not isinstance(evaluation, dict)
+            or evaluation.get("decision") not in {"fail", "review", "pass"}
+            or evaluation.get("overall_score") is None
+            or not trace.get("case_id")
+            or not (trace.get("response") or "").strip()
+        ):
+            continue
+        candidates.append({
+            "trace_id": trace["trace_id"],
+            "case_id": trace["case_id"],
+            "run_id": trace.get("run_id"),
+            "category": trace.get("run_type"),
+            "created_at": trace.get("created_at"),
+        })
+    return candidates
