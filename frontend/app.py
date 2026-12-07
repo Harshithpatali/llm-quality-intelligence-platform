@@ -1772,7 +1772,16 @@ elif page == "Judge calibration":
                     ),
                 )
                 adjudication_item = next(row for row in adjudicable if row["item_id"] == adjudication_id)
+                adjudication_context_data = api_get(
+                    f"/ops/calibration/items/{adjudication_id}/adjudication-context"
+                ) or {}
                 st.write(adjudication_item["prompt"])
+                st.markdown("**Independent reviewer decisions and evidence**")
+                for review_index, review in enumerate(adjudication_context_data.get("independent_reviews", []), start=1):
+                    with st.expander(f"Reviewer {review_index} · {review.get('reviewer_id')} · {review.get('decision')}"):
+                        st.write(review.get("evidence"))
+                        st.json(review.get("dimension_labels") or {})
+                        st.caption(f"Confidence: {review.get('confidence', '—')}/5")
                 st.markdown("**Evidence context**")
                 adjudication_context = adjudication_item.get("evidence_context") or {}
                 if adjudication_context:
