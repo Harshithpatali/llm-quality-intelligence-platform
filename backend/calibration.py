@@ -177,10 +177,6 @@ def analyze_reliability(records: Iterable[dict]) -> dict:
         raise ValueError("Every record split must be validation or holdout")
     validation = [r for r in rows if r["split"] == "validation"]
     holdout = [r for r in rows if r["split"] == "holdout"]
-    if len(validation) < 12 or len(holdout) < 6:
-        raise ValueError(
-            "At least 12 validation and 6 untouched holdout rows are required."
-        )
 
     # Keep related prompts/responses in one split to prevent group leakage.
     group_splits: dict[str, set[str]] = {}
@@ -212,6 +208,10 @@ def analyze_reliability(records: Iterable[dict]) -> dict:
                 _label(row["judge_decision"], "judge_decision"))
 
     parsed = {str(r["trace_id"]): labels(r) for r in rows}
+    if len(validation) < 12 or len(holdout) < 6:
+        raise ValueError(
+            "At least 12 validation and 6 untouched holdout rows are required."
+        )
     thresholds = calibrate_thresholds(validation)
     low, high = thresholds["fail_below"], thresholds["pass_at_or_above"]
 
