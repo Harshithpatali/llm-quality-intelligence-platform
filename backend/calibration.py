@@ -92,6 +92,12 @@ def calibrate_thresholds(rows: list[dict]) -> dict:
     if any(not 0 <= x <= 1 for x in scores):
         raise ValueError("judge_score must be between 0 and 1")
     truth = [_label(r["adjudicated_decision"], "adjudicated_decision") for r in rows]
+    class_counts = {label: truth.count(label) for label in LABELS}
+    if any(count < 2 for count in class_counts.values()):
+        raise ValueError(
+            "Validation data must contain at least two adjudicated examples per class: "
+            + ", ".join(f"{label}={count}" for label, count in class_counts.items())
+        )
     candidates = sorted(set([0.0, 1.0] + scores))
     best = None
     for low in candidates:
@@ -171,8 +177,10 @@ def analyze_reliability(records: Iterable[dict]) -> dict:
         raise ValueError("Every record split must be validation or holdout")
     validation = [r for r in rows if r["split"] == "validation"]
     holdout = [r for r in rows if r["split"] == "holdout"]
-    if not validation or not holdout:
-        raise ValueError("Both validation and untouched holdout rows are required")
+    if len(validation) < 12 or len(holdout) < 6:
+        raise ValueError(
+            "At least 12 validation and 6 untouched holdout rows are required."
+        )
 
     # Keep related prompts/responses in one split to prevent group leakage.
     group_splits: dict[str, set[str]] = {}
