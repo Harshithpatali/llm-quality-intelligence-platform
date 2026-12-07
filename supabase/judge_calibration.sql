@@ -67,3 +67,30 @@ alter table public.judge_calibration_adjudications enable row level security;
 
 -- Access is backend-only through the Supabase service role. Never expose the
 -- service-role key to Streamlit or browser clients.
+
+
+-- Enforce a maximum of two distinct reviewers even under concurrent requests.
+create or replace function public.enforce_two_calibration_reviews()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  existing_count integer;
+begin
+  select count(*) into existing_count
+  from public.judge_calibration_reviews
+  where item_id = new.item_id;
+  if existing_count >= 2 then
+    raise exception 'Two independent reviews already exist for this calibration item';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_enforce_two_calibration_reviews
+  on public.judge_calibration_reviews;
+
+create trigger trg_enforce_two_calibration_reviews
+before insert on public.judge_calibration_reviews
+for each row execute function public.enforce_two_calibration_reviews();
