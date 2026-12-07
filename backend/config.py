@@ -45,7 +45,7 @@ RUBRIC_MODEL = os.getenv("RUBRIC_MODEL", JUDGE_MODEL).strip()
 # Prices are estimates, not billing truth.
 MODEL_PRICING_USD_PER_MILLION = json_env(
     "MODEL_PRICING_USD_PER_MILLION",
-    '{"groq/openai/gpt-oss-120b":{"input":0.15,"output":0.60},"groq/openai/gpt-oss-20b":{"input":0.075,"output":0.30},"openrouter/deepseek/deepseek-v4-flash-0731":{"input":0.018,"output":0.32},"groq/qwen/qwen3.8-27b":{"input":0.80,"output":4.00}}',
+    '{"groq/openai/gpt-oss-120b":{"input":0.15,"output":0.60},"groq/openai/gpt-oss-20b":{"input":0.075,"output":0.30},"openrouter/deepseek/deepseek-v4-flash-0731":{"input":0.0419,"output":0.30},"openrouter/meta-llama/llama-3.3-70b-instruct":{"input":0.10,"output":0.32},"groq/qwen/qwen3.8-27b":{"input":0.80,"output":4.00}}',
 )
 
 API_ACCESS_TOKEN = os.getenv("API_ACCESS_TOKEN", "").strip()
