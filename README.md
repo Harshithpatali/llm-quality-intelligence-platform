@@ -147,7 +147,7 @@ The flagship workflow is a human-in-the-loop annotation operations demo, not an 
 3. Deploy/restart the API and frontend.
 4. Open **Annotation operations**, review the demonstration SOP, and annotate tasks. Use distinct annotator IDs only when distinct people actually perform the reviews.
 
-The annotation task set is synthetic and is not Amazon data or an Amazon SOP. Separately, the project stores 7,908 records from the user-supplied `final_clean_amazon.jsonl` item-list metadata file as catalog grounding data. This is product/catalog metadata, not Amazon internal customer or support data. Reference behavior is separated into an explicit calibration view so live annotation is not pre-labeled. The reference behavior must not be represented as independently validated ground truth. The dashboard reports descriptive metrics; it does not infer quality improvements or claim statistical significance. Annotations preserve the SOP ID used at submission. The audit log records submission events; it is not a tamper-proof compliance ledger.
+The annotation task set is synthetic and is not Amazon data or an Amazon SOP. Separately, the project stores 5,826 records from the supplied `data/final_clean_amazon.jsonl` item-list metadata file as catalog grounding data. This is product/catalog metadata, not Amazon internal customer or support data. Reference behavior is separated into an explicit calibration view so live annotation is not pre-labeled. The reference behavior must not be represented as independently validated ground truth. The dashboard reports descriptive metrics; it does not infer quality improvements or claim statistical significance. Annotations preserve the SOP ID used at submission. The audit log records submission events; it is not a tamper-proof compliance ledger.
 
 
 ### Multi-model evaluation
@@ -214,7 +214,7 @@ The configuration is environment-driven. The generator set is intentionally thre
 
 **Rubric Studio:** evaluation rubrics can be generated as drafts from an objective and supplied policy context. Drafts require human review before approval and activation. Decision thresholds and critical dimensions are stored in the rubric JSON rather than only in code.
 
-**Async evaluation jobs:** catalog evaluations return a job ID and execute generation/judging in the background. The frontend polls job state and displays each model response and provider failure independently.
+**Evaluation jobs:** catalog evaluations return a job ID and execute generation/judging through FastAPI in-process background tasks. The frontend polls job state and displays each model response and provider failure independently. This is asynchronous from the client's perspective but not a durable queue; process restarts can interrupt an active job.
 
 **Blind human review:** successful traces can be queued for review. Human reviewers receive product context, policy context, the user question, and model response while automated rubric scores remain hidden. After submission, the automated evaluation is revealed for comparison.
 
@@ -224,7 +224,7 @@ The configuration is environment-driven. The generator set is intentionally thre
 
 **Reliability:** provider requests classify failures, retry transient errors and timeouts, preserve token/latency metadata, and can estimate cost from configured pricing snapshots.
 
-**Security:** an optional API_ACCESS_TOKEN can protect application routes, while expensive POST routes have a lightweight rate limit. Provider and Supabase credentials remain server-side.
+**Security:** the hosted deployment uses API_ACCESS_TOKEN to protect catalog, application data, annotation and evaluation-job routes. Protected mutation/provider routes also have an in-process rate limit. This is demo-grade access control; no multi-tenant identity or role-based authorization is claimed. Provider and Supabase credentials remain server-side.
 
 ### Database migration
 
@@ -237,7 +237,7 @@ For a new or empty Supabase project, apply the SQL files in this order:
 5. `supabase/quality_operations_v2.sql` — policies, evaluation jobs, traces, review queue, and catalog search.
 6. `supabase/quality_operations_v2_patch.sql` — permits repeated reviews of the same trace for inter-annotator calibration.
 
-These scripts create schema objects; they do not repopulate the 7,908 catalog records. Use `scripts/load_amazon_itemlist.py` with the original source file to load that data.
+These scripts create schema objects; they do not repopulate the 5,826 catalog records. The verified import workflow is available at `.github/workflows/load-amazon-catalog.yml`; rerun it when the catalog snapshot changes.
 
 ### Important boundaries
 
