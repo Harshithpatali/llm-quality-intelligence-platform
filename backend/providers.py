@@ -51,7 +51,7 @@ def _retry_after_from_body(value: str | None) -> float | None:
     if not value:
         return None
     match = re.search(
-        r"(?:try again|retry)(?:\\s+in|\\s+after)\\s+(\\d+(?:\\.\\d+)?)\\s*(ms|msec|milliseconds?|s|sec|seconds?)\\b",
+        r"(?:try again|retry)(?:\s+in|\s+after)\s+(\d+(?:\.\d+)?)\s*(ms|msec|milliseconds?|s|sec|seconds?)\b",
         value,
         flags=re.IGNORECASE,
     )
