@@ -228,12 +228,16 @@ The configuration is environment-driven. The generator set is intentionally thre
 
 ### Database migration
 
-After the existing schemas, apply:
+For a new or empty Supabase project, apply the SQL files in this order:
 
-1. supabase/quality_operations_v2.sql
-2. supabase/quality_operations_v2_patch.sql
+1. `supabase/schema.sql` — benchmark runs and basic annotations.
+2. `supabase/operations_workflow.sql` — annotation tasks, SOPs, submissions, and audit events.
+3. `supabase/amazon_itemlist_metadata.sql` — catalog metadata table.
+4. `supabase/rubrics.sql` — versioned rubric governance. This must exist before Quality Operations v2 because evaluation traces reference `llm_rubrics(rubric_id)`.
+5. `supabase/quality_operations_v2.sql` — policies, evaluation jobs, traces, review queue, and catalog search.
+6. `supabase/quality_operations_v2_patch.sql` — permits repeated reviews of the same trace for inter-annotator calibration.
 
-The v2 schema adds policy records, evaluation jobs, evaluation traces, a blind review queue, trace-linked annotations, and indexed catalog search. The patch permits repeated reviews of the same trace for inter-annotator calibration.
+These scripts create schema objects; they do not repopulate the 7,908 catalog records. Use `scripts/load_amazon_itemlist.py` with the original source file to load that data.
 
 ### Important boundaries
 
