@@ -52,7 +52,7 @@ def test_failed_traces_are_excluded_and_invalid_judge_data_rejected():
     failed = _trace("bad", "bad-case")
     failed["status"] = "error"
     rows = [_trace(f"t{i}", f"case-{i}") for i in range(1, 19)] + [failed]
-    assert len(build_calibration_items(rows)) == 2
+    assert len(build_calibration_items(rows)) == 18
 
     broken = copy.deepcopy(rows[:2])
     broken[0]["automated_evaluation"]["overall_score"] = 101
