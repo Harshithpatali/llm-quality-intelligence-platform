@@ -954,3 +954,231 @@ def activate_sop(sop_id: str, actor: str) -> dict[str, Any] | None:
         )
         return result.data[0]
     return None
+
+
+
+# Independent judge calibration dataset operations
+def create_calibration_dataset(
+    dataset_name: str,
+    trace_ids: list[str],
+    validation_fraction: float,
+    seed: int,
+    created_by: str,
+) -> dict[str, Any]:
+    from .calibration_dataset import build_calibration_items
+
+    client = get_client()
+    if len(set(trace_ids)) != len(trace_ids):
+        raise ValueError("trace_ids must be unique.")
+    traces = (
+        client.table("evaluation_traces")
+        .select("*")
+        .in_("trace_id", trace_ids)
+        .execute()
+        .data
+        or []
+    )
+    if len(traces) != len(trace_ids):
+        raise ValueError("One or more trace_ids were not found.")
+    items = build_calibration_items(
+        traces,
+        validation_fraction=validation_fraction,
+        seed=seed,
+    )
+    dataset_id = str(uuid4())
+    dataset = client.table("judge_calibration_datasets").insert({
+        "dataset_id": dataset_id,
+        "dataset_name": dataset_name,
+        "version": 1,
+        "split_seed": seed,
+        "validation_fraction": validation_fraction,
+        "status": "collecting",
+        "created_by": created_by,
+        "manifest_json": {
+            "protocol": "grouped_blind_double_review_v1",
+            "trace_count": len(items),
+            "validation_count": sum(row["split"] == "validation" for row in items),
+            "holdout_count": sum(row["split"] == "holdout" for row in items),
+            "group_count": len({row["group_id"] for row in items}),
+            "seed": seed,
+            "validation_fraction": validation_fraction,
+            "holdout_policy": "Thresholds are selected on validation only; holdout is evaluated once after freeze.",
+        },
+    }).execute().data[0]
+    item_rows = []
+    for row in items:
+        item_rows.append({
+            "item_id": str(uuid4()),
+            "dataset_id": dataset_id,
+            "trace_id": row["trace_id"],
+            "case_id": row["case_id"],
+            "group_id": row["group_id"],
+            "category": row["category"],
+            "split": row["split"],
+            "prompt": row["prompt"],
+            "response": row["response"],
+            "judge_decision": next(
+                str(t["automated_evaluation"]["decision"]).casefold()
+                for t in traces if str(t["trace_id"]) == row["trace_id"]
+            ),
+            "judge_score": next(
+                float(t["automated_evaluation"]["overall_score"]) / 100.0
+                for t in traces if str(t["trace_id"]) == row["trace_id"]
+            ),
+            "judge_dimensions": next(
+                t["automated_evaluation"].get("dimensions") or {}
+                for t in traces if str(t["trace_id"]) == row["trace_id"]
+            ),
+        })
+    client.table("judge_calibration_items").insert(item_rows).execute()
+    return {**dataset, "item_count": len(item_rows)}
+
+
+def list_calibration_items(dataset_id: str, split: str | None = None) -> list[dict[str, Any]]:
+    query = (
+        get_client().table("judge_calibration_items")
+        .select("item_id,case_id,group_id,category,split,prompt,response,created_at")
+        .eq("dataset_id", dataset_id)
+        .order("category")
+        .order("group_id")
+    )
+    if split:
+        query = query.eq("split", split)
+    return query.execute().data or []
+
+
+def submit_calibration_review(
+    item_id: str,
+    reviewer_id: str,
+    decision: str,
+    dimension_labels: dict[str, str],
+    evidence: str,
+    confidence: int,
+) -> dict[str, Any]:
+    client = get_client()
+    item = (
+        client.table("judge_calibration_items")
+        .select("item_id,dataset_id")
+        .eq("item_id", item_id)
+        .limit(1).execute().data
+    )
+    if not item:
+        raise KeyError("Calibration item not found.")
+    dataset = (
+        client.table("judge_calibration_datasets")
+        .select("status")
+        .eq("dataset_id", item[0]["dataset_id"])
+        .limit(1).execute().data
+    )
+    if not dataset or dataset[0]["status"] != "collecting":
+        raise ValueError("This calibration dataset is frozen or closed.")
+    existing = (
+        client.table("judge_calibration_reviews")
+        .select("reviewer_id")
+        .eq("item_id", item_id)
+        .execute().data or []
+    )
+    if any(row["reviewer_id"] == reviewer_id for row in existing):
+        raise ValueError("A reviewer can submit only one independent label per item.")
+    if len(existing) >= 2:
+        raise ValueError("Two independent reviews already exist; adjudication is required.")
+    return client.table("judge_calibration_reviews").insert({
+        "review_id": str(uuid4()),
+        "item_id": item_id,
+        "reviewer_id": reviewer_id,
+        "decision": decision,
+        "dimension_labels": dimension_labels,
+        "evidence": evidence,
+        "confidence": confidence,
+    }).execute().data[0]
+
+
+def adjudicate_calibration_item(
+    item_id: str,
+    adjudicator_id: str,
+    decision: str,
+    dimension_labels: dict[str, str],
+    evidence: str,
+) -> dict[str, Any]:
+    client = get_client()
+    reviews = (
+        client.table("judge_calibration_reviews")
+        .select("reviewer_id")
+        .eq("item_id", item_id)
+        .execute().data or []
+    )
+    if len(reviews) != 2 or len({row["reviewer_id"] for row in reviews}) != 2:
+        raise ValueError("Adjudication requires two independent reviewer submissions.")
+    if adjudicator_id in {row["reviewer_id"] for row in reviews}:
+        raise ValueError("The adjudicator must be different from both reviewers.")
+    existing = (
+        client.table("judge_calibration_adjudications")
+        .select("item_id")
+        .eq("item_id", item_id)
+        .limit(1).execute().data
+    )
+    if existing:
+        raise ValueError("This item has already been adjudicated.")
+    return client.table("judge_calibration_adjudications").insert({
+        "item_id": item_id,
+        "adjudicator_id": adjudicator_id,
+        "decision": decision,
+        "dimension_labels": dimension_labels,
+        "evidence": evidence,
+    }).execute().data[0]
+
+
+def export_calibration_dataset(dataset_id: str) -> list[dict[str, Any]]:
+    client = get_client()
+    dataset = (
+        client.table("judge_calibration_datasets")
+        .select("status")
+        .eq("dataset_id", dataset_id)
+        .limit(1).execute().data
+    )
+    if not dataset:
+        raise KeyError("Calibration dataset not found.")
+    items = (
+        client.table("judge_calibration_items")
+        .select("*")
+        .eq("dataset_id", dataset_id)
+        .execute().data or []
+    )
+    output = []
+    for item in items:
+        reviews = (
+            client.table("judge_calibration_reviews")
+            .select("reviewer_id,decision,dimension_labels")
+            .eq("item_id", item["item_id"])
+            .order("created_at")
+            .execute().data or []
+        )
+        adjudication = (
+            client.table("judge_calibration_adjudications")
+            .select("adjudicator_id,decision,dimension_labels")
+            .eq("item_id", item["item_id"])
+            .limit(1).execute().data or []
+        )
+        if len(reviews) != 2 or not adjudication:
+            continue
+        dimension_names = set(item.get("judge_dimensions") or {})
+        dimensions = {}
+        for name in dimension_names:
+            dimensions[name] = {
+                "reviewer_a": reviews[0]["dimension_labels"].get(name),
+                "reviewer_b": reviews[1]["dimension_labels"].get(name),
+                "judge": None,
+                "adjudicated": adjudication[0]["dimension_labels"].get(name),
+            }
+        output.append({
+            "trace_id": str(item["trace_id"]),
+            "group_id": item["group_id"],
+            "split": item["split"],
+            "reviewer_a_decision": reviews[0]["decision"],
+            "reviewer_b_decision": reviews[1]["decision"],
+            "adjudicated_decision": adjudication[0]["decision"],
+            "judge_decision": item["judge_decision"],
+            "judge_score": float(item["judge_score"]),
+            "dimensions": dimensions,
+        })
+    return output
