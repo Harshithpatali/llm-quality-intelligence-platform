@@ -1661,80 +1661,147 @@ elif page == "Run evaluation":
         type="primary",
         disabled=not providers or judge_limit_exceeded,
     ):
-        with st.spinner("Evaluating selected models…"):
-            try:
-                data = api_post(
-                    "/benchmark/run",
-                    {
-                        "providers": providers,
-                        "limit": limit,
-                        "include_judge": include_judge,
-                    },
+        try:
+            job = api_post(
+                "/benchmark/run",
+                {
+                    "providers": providers,
+                    "limit": limit,
+                    "include_judge": include_judge,
+                },
+                timeout=30,
+            )
+            job_id = job["job_id"]
+            progress_label = st.empty()
+            progress_bar = st.progress(0)
+            status_payload = None
+
+            # Polling keeps the browser request short; provider calls continue
+            # in the backend background task.
+            for attempt in range(120):
+                time.sleep(2 if attempt < 10 else 3)
+                status_payload = api_get(f"/evaluation-jobs/{job_id}")
+                if not isinstance(status_payload, dict):
+                    progress_label.info(
+                        f"Evaluation job {job_id[:8]} · waiting for API response…"
+                    )
+                    continue
+
+                job_status = status_payload.get("status", "unknown")
+                progress_label.info(
+                    f"Evaluation job {job_id[:8]} · {job_status.upper()}"
                 )
-                st.success(
-                    f'Run completed · {data["cases"]} cases × {data["models"]} models'
-                    + (f' · {data.get("judged_responses", 0)} judged' if include_judge else "")
+                progress_bar.progress(
+                    min((attempt + 1) / 120, 1.0),
+                    text=f"Checking evaluation status · {attempt + 1}/120",
                 )
-                df = frame_results(data.get("results", []))
-                columns = [
-                    "case_id", "category", "risk_level", "provider", "model",
-                    "status", "latency_ms", "heuristic_score",
-                ]
-                if include_judge:
-                    columns.extend(["rubric_score", "rubric_decision"])
-                st.dataframe(
-                    df[[column for column in columns if column in df.columns]],
-                    use_container_width=True,
-                    hide_index=True,
+
+                if job_status in {"completed", "failed"}:
+                    break
+
+            progress_bar.empty()
+            progress_label.empty()
+
+            if not isinstance(status_payload, dict):
+                st.error(
+                    f"Could not retrieve job status. The job ID is {job_id}; "
+                    "check it again from the API job endpoint."
                 )
-                with st.expander("Inspect a generated answer and its judge assessment", expanded=True):
-                    response_rows = data.get("results", [])
-                    if response_rows:
-                        response_index = st.selectbox(
-                            "Response to inspect",
-                            range(len(response_rows)),
-                            format_func=lambda i: (
-                                f'{response_rows[i].get("case_id")} · '
-                                f'{response_rows[i].get("provider")} · '
-                                f'{response_rows[i].get("model")}'
-                            ),
-                            key="new_run_response_detail",
+            elif status_payload.get("status") == "failed":
+                st.error(
+                    status_payload.get("error_message")
+                    or "The benchmark job failed. Check the Render application logs."
+                )
+            elif status_payload.get("status") != "completed":
+                st.warning(
+                    f"Evaluation is still running. Job ID: {job_id}. "
+                    "Do not start another run; check the job status again."
+                )
+            else:
+                summary = status_payload.get("result") or {}
+                run_id = summary.get("run_id")
+                if not run_id:
+                    st.error("The completed job did not return a saved run ID.")
+                else:
+                    data = api_get(f"/runs/{run_id}")
+                    if not isinstance(data, dict):
+                        st.error(
+                            f"Run {run_id} completed, but its saved results could not be loaded."
                         )
-                        response_item = response_rows[response_index]
-                        st.markdown("**Prompt**")
-                        st.write(response_item.get("prompt", ""))
-                        st.markdown("**Generated answer**")
-                        st.write(response_item.get("response") or "(empty response)")
-                        st.markdown("**Benchmark reference**")
-                        st.write(response_item.get("reference_answer", ""))
-                        judge_result = response_item.get("rubric_evaluation") or {}
-                        if judge_result.get("overall_score") is not None:
-                            st.markdown("**Independent judge assessment**")
-                            st.metric(
-                                "Rubric score",
-                                f'{judge_result.get("overall_score")}/100',
-                                judge_result.get("decision", "no decision"),
+                    else:
+                        data.update(summary)
+                        st.success(
+                            f'Run completed · {data["cases"]} cases × {data["models"]} models'
+                            + (
+                                f' · {data.get("judged_responses", 0)} judged'
+                                if include_judge else ""
                             )
-                            st.json(judge_result.get("dimensions") or {})
-                        elif include_judge:
-                            st.warning(
-                                "The judge did not return a valid score for this response: "
-                                + str(judge_result.get("error", "No judge result stored."))
-                            )
-                        else:
-                            st.info("Enable the independent LLM judge to obtain rubric-based scores.")
-                st.download_button(
-                    "Download full evaluation results",
-                    df.to_csv(index=False),
-                    "evaluation.csv",
-                    "text/csv",
-                )
-                st.caption(
-                    "Judge scores are automated signals, not ground truth. Validate them against "
-                    "independent human reviews before relying on them for operational decisions."
-                )
-            except requests.RequestException as e:
-                st.error(f"Evaluation failed: {e}")
+                        )
+                        df = frame_results(data.get("results", []))
+                        columns = [
+                            "case_id", "category", "risk_level", "provider", "model",
+                            "status", "latency_ms", "heuristic_score",
+                        ]
+                        if include_judge:
+                            columns.extend(["rubric_score", "rubric_decision"])
+                        st.dataframe(
+                            df[[column for column in columns if column in df.columns]],
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+                        with st.expander(
+                            "Inspect a generated answer and its judge assessment",
+                            expanded=True,
+                        ):
+                            response_rows = data.get("results", [])
+                            if response_rows:
+                                response_index = st.selectbox(
+                                    "Response to inspect",
+                                    range(len(response_rows)),
+                                    format_func=lambda i: (
+                                        f'{response_rows[i].get("case_id")} · '
+                                        f'{response_rows[i].get("provider")} · '
+                                        f'{response_rows[i].get("model")}'
+                                    ),
+                                    key="new_run_response_detail",
+                                )
+                                response_item = response_rows[response_index]
+                                st.markdown("**Prompt**")
+                                st.write(response_item.get("prompt", ""))
+                                st.markdown("**Generated answer**")
+                                st.write(response_item.get("response") or "(empty response)")
+                                st.markdown("**Benchmark reference**")
+                                st.write(response_item.get("reference_answer", ""))
+                                judge_result = response_item.get("rubric_evaluation") or {}
+                                if judge_result.get("overall_score") is not None:
+                                    st.markdown("**Independent judge assessment**")
+                                    st.metric(
+                                        "Rubric score",
+                                        f'{judge_result.get("overall_score")}/100',
+                                        judge_result.get("decision", "no decision"),
+                                    )
+                                    st.json(judge_result.get("dimensions") or {})
+                                elif include_judge:
+                                    st.warning(
+                                        "The judge did not return a valid score for this response: "
+                                        + str(judge_result.get("error", "No judge result stored."))
+                                    )
+                                else:
+                                    st.info(
+                                        "Enable the independent LLM judge to obtain rubric-based scores."
+                                    )
+                        st.download_button(
+                            "Download full evaluation results",
+                            df.to_csv(index=False),
+                            "evaluation.csv",
+                            "text/csv",
+                        )
+                        st.caption(
+                            "Judge scores are automated signals, not ground truth. Validate them "
+                            "against independent human reviews before operational use."
+                        )
+        except requests.RequestException as e:
+            st.error(f"Could not start or retrieve evaluation job: {e}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
