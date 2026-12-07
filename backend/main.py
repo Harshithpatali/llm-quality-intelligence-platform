@@ -23,6 +23,9 @@ from .rubric_generator import generate_rubric
 from .schemas import (
     AnnotationRequest,
     CatalogEvaluationRequest,
+    CalibrationDatasetRequest,
+    CalibrationReviewRequest,
+    CalibrationAdjudicationRequest,
     OperationalAnnotationRequest,
     ReviewClaimRequest,
     ReviewQueueRequest,
@@ -711,6 +714,80 @@ def claim_review(review_id: str, req: ReviewClaimRequest):
     if not row:
         raise HTTPException(status_code=409, detail="Review is no longer queued.")
     return row
+
+
+
+
+# --------------------------- Judge calibration data collection ---------------------------
+
+@app.post("/ops/calibration/datasets", status_code=201, dependencies=protected())
+def create_judge_calibration_dataset(req: CalibrationDatasetRequest):
+    try:
+        return db.create_calibration_dataset(
+            req.dataset_name,
+            req.trace_ids,
+            req.validation_fraction,
+            req.seed,
+            req.created_by,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Could not create calibration dataset")
+        raise HTTPException(status_code=503, detail="Could not create calibration dataset; apply supabase/judge_calibration.sql.") from exc
+
+
+@app.get("/ops/calibration/datasets/{dataset_id}/items", dependencies=[Depends(require_api_key)])
+def calibration_items(dataset_id: str, split: str | None = None):
+    if split not in {None, "validation", "holdout"}:
+        raise HTTPException(status_code=422, detail="split must be validation or holdout.")
+    try:
+        return db.list_calibration_items(dataset_id, split)
+    except Exception as exc:
+        logger.exception("Could not list calibration items")
+        raise HTTPException(status_code=503, detail="Could not list calibration items") from exc
+
+
+@app.post("/ops/calibration/items/{item_id}/reviews", status_code=201, dependencies=protected())
+def calibration_review(item_id: str, req: CalibrationReviewRequest):
+    try:
+        return db.submit_calibration_review(
+            item_id, req.reviewer_id, req.decision,
+            req.dimension_labels, req.evidence, req.confidence,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Could not submit calibration review")
+        raise HTTPException(status_code=503, detail="Could not submit calibration review") from exc
+
+
+@app.post("/ops/calibration/items/{item_id}/adjudicate", status_code=201, dependencies=protected())
+def calibration_adjudication(item_id: str, req: CalibrationAdjudicationRequest):
+    try:
+        return db.adjudicate_calibration_item(
+            item_id, req.adjudicator_id, req.decision,
+            req.dimension_labels, req.evidence,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Could not adjudicate calibration item")
+        raise HTTPException(status_code=503, detail="Could not adjudicate calibration item") from exc
+
+
+@app.get("/ops/calibration/datasets/{dataset_id}/export", dependencies=[Depends(require_api_key)])
+def calibration_export(dataset_id: str):
+    try:
+        rows = db.export_calibration_dataset(dataset_id)
+        return {"dataset_id": dataset_id, "completed_items": len(rows), "records": rows}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Could not export calibration dataset")
+        raise HTTPException(status_code=503, detail="Could not export calibration dataset") from exc
 
 
 # --------------------------- SOP governance ---------------------------
