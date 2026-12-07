@@ -48,7 +48,7 @@ def test_requires_unique_ids_and_both_splits():
     with pytest.raises(ValueError, match="unique"):
         analyze_reliability([_row(1, "validation", "pass", .9),
                              _row(1, "holdout", "pass", .9)])
-    with pytest.raises(ValueError, match="Both validation"):
+    with pytest.raises(ValueError, match="12 validation and 6 untouched holdout"):
         analyze_reliability([_row(i, "validation", "pass", .9) for i in range(12)])
 
 
