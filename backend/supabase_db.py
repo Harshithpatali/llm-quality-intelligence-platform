@@ -1051,8 +1051,15 @@ def create_calibration_dataset(
 
 
 def list_calibration_items(dataset_id: str, split: str | None = None) -> list[dict[str, Any]]:
+    """Return blinded items with review state using a fixed number of database reads.
+
+    Fetching review and adjudication state one item at a time creates an N+1
+    query pattern that can exceed the Streamlit client's request timeout for
+    ordinary calibration datasets. Batch those lookups by item_id instead.
+    """
+    client = get_client()
     query = (
-        get_client().table("judge_calibration_items")
+        client.table("judge_calibration_items")
         .select("item_id,case_id,group_id,category,split,prompt,response,evidence_context,dimension_names,created_at")
         .eq("dataset_id", dataset_id)
         .order("category")
@@ -1061,21 +1068,33 @@ def list_calibration_items(dataset_id: str, split: str | None = None) -> list[di
     if split:
         query = query.eq("split", split)
     rows = query.execute().data or []
+    if not rows:
+        return []
+
+    item_ids = [row["item_id"] for row in rows]
+    reviews = (
+        client.table("judge_calibration_reviews")
+        .select("item_id,review_id")
+        .in_("item_id", item_ids)
+        .execute().data or []
+    )
+    adjudications = (
+        client.table("judge_calibration_adjudications")
+        .select("item_id")
+        .in_("item_id", item_ids)
+        .execute().data or []
+    )
+
+    review_counts: dict[str, int] = {}
+    for review in reviews:
+        item_id = review["item_id"]
+        review_counts[item_id] = review_counts.get(item_id, 0) + 1
+    adjudicated_ids = {row["item_id"] for row in adjudications}
+
     for row in rows:
-        reviews = (
-            get_client().table("judge_calibration_reviews")
-            .select("review_id")
-            .eq("item_id", row["item_id"])
-            .execute().data or []
-        )
-        adjudication = (
-            get_client().table("judge_calibration_adjudications")
-            .select("item_id")
-            .eq("item_id", row["item_id"])
-            .limit(1).execute().data
-        )
-        row["review_count"] = len(reviews)
-        row["adjudicated"] = bool(adjudication)
+        item_id = row["item_id"]
+        row["review_count"] = review_counts.get(item_id, 0)
+        row["adjudicated"] = item_id in adjudicated_ids
     return rows
 
 
