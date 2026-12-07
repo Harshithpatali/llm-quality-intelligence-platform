@@ -107,41 +107,22 @@ def build_calibration_items(
             "12 validation and 6 holdout examples."
         )
 
+    ordered_groups = sorted(
+        groups,
+        key=lambda group_id: _stable_bucket(
+            seed, group_categories[group_id], group_id
+        ),
+    )
+    holdout_group_count = max(
+        6,
+        int((len(ordered_groups) * (1 - validation_fraction)) + 0.999999),
+    )
+    holdout_group_count = min(holdout_group_count, len(ordered_groups) - 12)
+    holdout_groups = set(ordered_groups[:holdout_group_count])
     assignments = {
-        group_id: (
-            "validation"
-            if _stable_bucket(seed, group_categories[group_id], group_id) < validation_fraction
-            else "holdout"
-        )
+        group_id: ("holdout" if group_id in holdout_groups else "validation")
         for group_id in groups
     }
-
-    # A category with two or more groups must appear in both splits. If the
-    # stable hash happens to place all groups on one side, move one deterministically.
-    by_category: dict[str, list[str]] = defaultdict(list)
-    for group_id, category in group_categories.items():
-        by_category[category].append(group_id)
-    for category, group_ids in by_category.items():
-        if len(group_ids) < 2:
-            continue
-        sides = {assignments[group_id] for group_id in group_ids}
-        if len(sides) == 1:
-            ordered = sorted(
-                group_ids,
-                key=lambda group_id: _stable_bucket(seed + 1, category, group_id),
-            )
-            assignments[ordered[-1]] = (
-                "holdout" if assignments[ordered[0]] == "validation" else "validation"
-            )
-
-    if len(set(assignments.values())) == 1:
-        ordered = sorted(
-            groups,
-            key=lambda group_id: _stable_bucket(seed + 2, group_categories[group_id], group_id),
-        )
-        assignments[ordered[-1]] = (
-            "holdout" if assignments[ordered[0]] == "validation" else "validation"
-        )
 
     validation_rows = sum(len(rows) for group_id, rows in groups.items() if assignments[group_id] == "validation")
     holdout_rows = sum(len(rows) for group_id, rows in groups.items() if assignments[group_id] == "holdout")
